@@ -45,10 +45,15 @@ CANONICAL_LOCALIZATION_KEYS = (
 TRANSLATIONS: dict[str, dict[str, str]] = {
     "en": {
         # Page & Language Switcher
-        "page_title": "Dermatological Diagnostic Assistant",
+        "page_title": "Dermälyx — Dermatological Diagnostic Assistant",
         "language_label": "🌐 Language / Langue",
         "spinner_init_models": "Initializing multimodal pipelines and models...",
         "spinner_inference": "Computing multimodal inference...",
+        # Brand Identity Header
+        "brand_name": "Dermälyx",
+        "brand_subtitle": "Multimodal Dermatological Triage & Calibrated Decision Support",
+        "brand_nondiagnostic_badge": "Clinical Decision Support · Non-Diagnostic Prototype",
+        "brand_logo_alt": "Dermälyx Polarized Dermoscopy AI Emblem",
         # Mandatory Clinical Glossary — Diagnostic Classes
         "dx_mel": "Melanoma",
         "dx_bcc": "Basal Cell Carcinoma",
@@ -87,7 +92,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Sidebar
         "sidebar_header": "📋 Patient Demographics & Image Input",
         "sidebar_benchmark_header": "🧪 Benchmark Case Loader",
-        "sidebar_load_demo_label": "Load Case 2 (`ISIC_0024700`) — Verified Slipped Case",
+        "sidebar_load_demo_label": "Load Case 2 (`ISIC_0024700`) — Verified Audit Case",
         "sidebar_upload_label": "Upload Lesion Image (JPEG/PNG)",
         "sidebar_age_label": "Patient Age (years)",
         "sidebar_sex_label": "Patient Sex",
@@ -125,7 +130,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "triage_red_decision": "FLAG FOR REVIEW (malignancy risk present)",
         "triage_red_desc": (
             "The model detected significant probability mass on malignant/pre-cancerous classes "
-            "({malignant_mass:.1%} total malignant risk mass $\\ge {malignant_threshold_pct}\\%$). "
+            "({malignant_mass:.1%} total malignant risk mass ≥ {malignant_threshold_pct}%). "
             "Immediate specialist review is required."
         ),
         "triage_green_decision": "Model confident — likely benign",
@@ -149,6 +154,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "👈 Please upload a skin lesion image or select **Load Case 2** "
             "in the sidebar to run the analysis."
         ),
+        "tab1_no_image_info_doctor": (
+            "👈 Please upload a dermoscopic or clinical skin lesion image "
+            "in the sidebar to run the analysis."
+        ),
         "tab1_demo_missing_warning": (
             "⚠️ Benchmark demo image (`{demo_path}`) is not present locally. "
             "Please upload a lesion image (JPEG/PNG) in the sidebar."
@@ -156,6 +165,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Tab 1: Automated Clinical Rationale (Gemma 4 + Deterministic Fallback)
         "tab1_gemini_header": "### 🤖 Automated Clinical Rationale",
         "tab1_gemini_spinner": "Generating dermatologist clinical note via Gemma 4...",
+        "tab1_note_spinner_doctor": "Generating structured clinical summary...",
         "clinical_note_system_instruction": (
             "You are a clinical dermatology AI assistant writing strictly in English. "
             "Produce exactly one concise clinical paragraph of 4 to 6 sentences for the attending dermatologist. "
@@ -206,17 +216,51 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "clinical_note_caption_local_fallback": (
             "ℹ️ Gemma 4 API was temporarily unavailable; displaying deterministic local clinical summary."
         ),
+        "clinical_note_caption_local_doctor": (
+            "ℹ️ Structured clinical summary generated locally from calibrated model outputs."
+        ),
+        "clinical_note_caption_ai_doctor": (
+            "ℹ️ Structured clinical summary generated from calibrated model outputs."
+        ),
+        # Session 3: Daylight EHR Studio & Library UI Labels
+        "viewport_title": "Dermoscopic Optical Viewport",
+        "viewport_badge": "Polarized Input",
+        "chip_age_label": "Age",
+        "chip_age_value": "{age} yrs",
+        "chip_sex_label": "Sex",
+        "chip_site_label": "Anatomical Site",
+        "empty_studio_title": "Ready for Dermatological Triage",
+        "empty_studio_hint": (
+            "Supported formats: JPEG, PNG · Multimodal analysis combines visual features "
+            "with patient demographics."
+        ),
+        "triage_metric_malignant_mass": "Malignant Mass: {malignant_mass:.1%}",
+        "triage_metric_confidence": "Confidence: {confidence:.1%}",
+        "kpi_top_class_label": "Top Predicted Class",
+        "kpi_confidence_label": "Model Confidence",
+        "kpi_confidence_sub": "Calibrated top-class probability",
+        "kpi_malignant_mass_label": "Malignant Risk Mass",
+        "kpi_malignant_above": "≥ {threshold_pct}% safety threshold (mel + bcc + akiec)",
+        "kpi_malignant_below": "< {threshold_pct}% safety threshold (mel + bcc + akiec)",
+        "prob_section_title": "Calibrated 7-Class Probability Distribution",
+        "prob_section_sub": (
+            "Sorted descending across the unified 3-tier clinical risk hierarchy"
+        ),
+        "clinical_note_card_title": "Automated Clinical Rationale",
+        "clinical_note_card_badge": "EHR Summary",
         # Tab 2: Skin Lesion Library
         "tab2_header": "📚 Clinical Taxonomy & Risk Classification Library",
         "tab2_intro": (
             "This library defines the 7 dermatological classes from the HAM10000 dataset, "
             "structured under a unified **3-Tier Risk Hierarchy** for safety triage:"
         ),
+        "tab2_tier1_badge": "Tier 1 · High Risk",
+        "tab2_tier1_title": "Malignant & Pre-Cancerous Lesions",
         "tab2_tier1_header": "### 🔴 Tier 1: High Risk — Malignant & Pre-Cancerous Lesions",
         "tab2_tier1_desc": (
             "These conditions require urgent dermatological evaluation and biopsy. "
             "Any probability mass assigned to these classes contributes directly to the primary "
-            "$\\ge {malignant_threshold_pct}\\%$ safety triage threshold."
+            "≥ {malignant_threshold_pct}% safety triage threshold."
         ),
         "tab2_mel_subtitle": "**Malignant Skin Cancer**",
         "tab2_mel_desc": (
@@ -233,17 +277,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Dysplastic keratinocyte lesion induced by UV radiation. High risk of malignant "
             "transformation into invasive SCC; included in primary malignant triage mass."
         ),
+        "tab2_tier2_badge": "Tier 2 · Moderate Risk",
+        "tab2_tier2_title": "Low-Confidence Review Required",
         "tab2_tier2_header": "### 🟡 Tier 2: Moderate Risk — Review Required",
         "tab2_tier2_desc": (
             "Lesions predicted as benign but where the model's calibrated confidence is below "
-            "**${confidence_threshold_pct}\\%$**. Manual specialist review is recommended due to "
+            "**{confidence_threshold_pct}%**. Manual specialist review is recommended due to "
             "classification uncertainty."
         ),
+        "tab2_tier3_badge": "Tier 3 · Low Risk",
+        "tab2_tier3_title": "Benign Dermatological Conditions",
         "tab2_tier3_header": "### 🟢 Tier 3: Low Risk — Benign Conditions",
         "tab2_tier3_desc": (
             "Non-cancerous skin conditions. Triaged as safe only when model confidence is "
-            "$\\ge {confidence_threshold_pct}\\%$ and total malignant mass is "
-            "$< {malignant_threshold_pct}\\%$."
+            "≥ {confidence_threshold_pct}% and total malignant mass is "
+            "< {malignant_threshold_pct}%."
         ),
         "tab2_nv_subtitle": "**Benign Mole**",
         "tab2_nv_desc": "Common benign proliferation of melanocytes.",
@@ -263,6 +311,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         "tab3_calib_temp": "**Optimal Calibration Temperature ($T$):** `{temp:.6f}`",
         "tab3_logit_check": "**Logit Reconstitution Check:** `{status}`",
+        "tab3_kpi_temp_label": "Optimal Calibration Temperature (T)",
+        "tab3_kpi_temp_sub": "Loaded dynamically from calibration_temperature.pkl",
+        "tab3_kpi_logit_label": "Logit Reconstitution Integrity",
+        "tab3_kpi_logit_sub": "Max absolute softmax reconstruction delta",
         "sanity_passed": "PASSED (Max Diff: {max_diff:.8f})",
         "sanity_failed": "FAILED (Max Diff: {max_diff:.8f})",
         "tab3_val_metrics_header": "#### 📈 Overall Validation Performance Metrics",
@@ -305,13 +357,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "plot_secondary_5": "Figure S5: Confusion Matrix — Standalone CNN (Images Only)",
         "plot_secondary_6": "Figure S6: Confusion Matrix — Random Forest (Metadata Only)",
         "plot_secondary_7": "Figure S7: Confusion Matrix — XGBoost (Metadata Only)",
+        # Hidden Admin Gate (rendered only when ?admin=true or authenticated)
+        "admin_gate_title": "Restricted Session Access",
+        "admin_password_label": "Access Passphrase",
+        "admin_password_placeholder": "Enter credentials...",
+        "admin_unlock_button": "Authenticate",
+        "admin_invalid_password": "Authentication failed. Please verify your credentials.",
+        "admin_active_badge": "🔓 Elevated Diagnostics Session Active",
+        "admin_lock_button": "🔒 Lock / Exit Admin",
     },
     "fr": {
         # Page & Language Switcher
-        "page_title": "Assistant de Diagnostic Dermatologique",
+        "page_title": "Dermälyx — Assistant de Diagnostic Dermatologique",
         "language_label": "🌐 Language / Langue",
         "spinner_init_models": "Initialisation des pipelines multimodaux et des modèles...",
         "spinner_inference": "Calcul de l'inférence multimodale...",
+        # Brand Identity Header
+        "brand_name": "Dermälyx",
+        "brand_subtitle": "Triage Dermatologique Multimodal & Aide à la Décision Calibrée",
+        "brand_nondiagnostic_badge": "Aide à la Décision Clinique · Prototype Non Diagnostique",
+        "brand_logo_alt": "Emblème IA de Dermoscopie Polarisée Dermälyx",
         # Mandatory Clinical Glossary — Diagnostic Classes
         "dx_mel": "Mélanome",
         "dx_bcc": "Carcinome basocellulaire",
@@ -388,7 +453,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "triage_red_decision": "À CONTRÔLER (risque de malignité présent)",
         "triage_red_desc": (
             "Le modèle a détecté une masse de probabilité significative sur les classes malignes "
-            "ou précancéreuses ({malignant_mass:.1%} de masse de risque malin $\\ge {malignant_threshold_pct}\\%$). "
+            "ou précancéreuses ({malignant_mass:.1%} de masse de risque malin ≥ {malignant_threshold_pct}%). "
             "Une évaluation spécialisée immédiate est requise."
         ),
         "triage_green_decision": "Modèle confiant — probablement bénin",
@@ -412,6 +477,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "👈 Veuillez téléverser une image de lésion cutanée ou cocher **Charger le cas 2** "
             "dans la barre latérale pour lancer l'analyse."
         ),
+        "tab1_no_image_info_doctor": (
+            "👈 Veuillez téléverser une image dermoscopique ou clinique de la lésion "
+            "dans la barre latérale pour lancer l'analyse."
+        ),
         "tab1_demo_missing_warning": (
             "⚠️ L'image de démonstration (`{demo_path}`) n'est pas présente localement. "
             "Veuillez téléverser une image de lésion (JPEG/PNG) dans la barre latérale."
@@ -419,6 +488,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Tab 1: Automated Clinical Rationale (Gemma 4 + Deterministic Fallback)
         "tab1_gemini_header": "### 🤖 Synthèse clinique automatisée",
         "tab1_gemini_spinner": "Génération de la note clinique dermatologique via Gemma 4...",
+        "tab1_note_spinner_doctor": "Génération de la synthèse clinique structurée...",
         "clinical_note_system_instruction": (
             "Vous êtes un assistant clinique en dermatologie rédigeant strictement en français médical formel. "
             "Produisez exactement un seul paragraphe clinique concis de 4 à 6 phrases destiné au dermatologue. "
@@ -430,7 +500,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "ou antécédent médical, et ne modifiez aucune valeur numérique fournie."
         ),
         "clinical_note_fallback_red": (
-            "Chez ce patient âgé de {age} ans (sexe : {sex}) présentant une lésion située sur la localisation « {site} », "
+            "Pour ce cas ({age} ans, sexe : {sex}) présentant une lésion située sur la localisation « {site} », "
             "la classe principale prédite par le modèle multimodal calibré est « {diagnosis} » ({code}) avec une "
             "probabilité calibrée de {confidence:.2%}. Sur l'ensemble des classes malignes et précancéreuses "
             "(mel + bcc + akiec), la masse de probabilité maligne calibrée totale atteint {malignant_mass:.2%}, "
@@ -440,7 +510,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "automatisée constitue strictement une aide à la décision clinique et ne remplace pas un examen dermatologique."
         ),
         "clinical_note_fallback_green": (
-            "Chez ce patient âgé de {age} ans (sexe : {sex}) présentant une lésion située sur la localisation « {site} », "
+            "Pour ce cas ({age} ans, sexe : {sex}) présentant une lésion située sur la localisation « {site} », "
             "la classe principale prédite par le modèle multimodal calibré est « {diagnosis} » ({code}) avec une "
             "probabilité calibrée de {confidence:.2%}. Sur l'ensemble des classes malignes et précancéreuses "
             "(mel + bcc + akiec), la masse de probabilité maligne calibrée totale s'élève à {malignant_mass:.2%}, "
@@ -451,7 +521,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "strictement une aide à la décision clinique et ne remplace pas un examen dermatologique."
         ),
         "clinical_note_fallback_orange": (
-            "Chez ce patient âgé de {age} ans (sexe : {sex}) présentant une lésion située sur la localisation « {site} », "
+            "Pour ce cas ({age} ans, sexe : {sex}) présentant une lésion située sur la localisation « {site} », "
             "la classe principale prédite par le modèle multimodal calibré est « {diagnosis} » ({code}) avec une "
             "probabilité calibrée de {confidence:.2%}. Sur l'ensemble des classes malignes et précancéreuses "
             "(mel + bcc + akiec), la masse de probabilité maligne calibrée totale est de {malignant_mass:.2%}, "
@@ -469,17 +539,51 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "clinical_note_caption_local_fallback": (
             "ℹ️ L'API Gemma 4 était temporairement indisponible ; affichage de la synthèse clinique locale déterministe."
         ),
+        "clinical_note_caption_local_doctor": (
+            "ℹ️ Synthèse clinique structurée générée localement à partir des sorties calibrées du modèle."
+        ),
+        "clinical_note_caption_ai_doctor": (
+            "ℹ️ Synthèse clinique structurée générée à partir des sorties calibrées du modèle."
+        ),
+        # Session 3: Daylight EHR Studio & Library UI Labels
+        "viewport_title": "Fenêtre optique dermoscopique",
+        "viewport_badge": "Entrée polarisée",
+        "chip_age_label": "Âge",
+        "chip_age_value": "{age} ans",
+        "chip_sex_label": "Sexe",
+        "chip_site_label": "Site anatomique",
+        "empty_studio_title": "Prêt pour le triage dermatologique",
+        "empty_studio_hint": (
+            "Formats pris en charge : JPEG, PNG · L'analyse multimodale combine les caractéristiques "
+            "visuelles et les données cliniques."
+        ),
+        "triage_metric_malignant_mass": "Masse maligne : {malignant_mass:.1%}",
+        "triage_metric_confidence": "Confiance : {confidence:.1%}",
+        "kpi_top_class_label": "Classe principale prédite",
+        "kpi_confidence_label": "Confiance du modèle",
+        "kpi_confidence_sub": "Probabilité calibrée principale",
+        "kpi_malignant_mass_label": "Masse de risque malin",
+        "kpi_malignant_above": "≥ {threshold_pct}% seuil de sécurité (mel + bcc + akiec)",
+        "kpi_malignant_below": "< {threshold_pct}% seuil de sécurité (mel + bcc + akiec)",
+        "prob_section_title": "Distribution calibrée sur 7 classes",
+        "prob_section_sub": (
+            "Classée par ordre décroissant selon la hiérarchie clinique de risque à 3 niveaux"
+        ),
+        "clinical_note_card_title": "Synthèse clinique automatisée",
+        "clinical_note_card_badge": "Note EHR",
         # Tab 2: Skin Lesion Library
         "tab2_header": "📚 Taxonomie clinique et bibliothèque de classification des risques",
         "tab2_intro": (
             "Cette bibliothèque définit les 7 classes dermatologiques du jeu de données HAM10000, "
             "structurées selon une **hiérarchie de risque unifiée à 3 niveaux** pour le triage de sécurité :"
         ),
+        "tab2_tier1_badge": "Niveau 1 · Risque élevé",
+        "tab2_tier1_title": "Lésions malignes et précancéreuses",
         "tab2_tier1_header": "### 🔴 Niveau 1 : Risque élevé — Lésions malignes et précancéreuses",
         "tab2_tier1_desc": (
             "Ces affections nécessitent une évaluation dermatologique urgente et une biopsie. "
             "Toute masse de probabilité attribuée à ces classes contribue directement au seuil primaire "
-            "de triage de sécurité $\\ge {malignant_threshold_pct}\\%$."
+            "de triage de sécurité ≥ {malignant_threshold_pct}%."
         ),
         "tab2_mel_subtitle": "**Cancer cutané malin**",
         "tab2_mel_desc": (
@@ -496,17 +600,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "Lésion kératinocytaire dysplasique induite par les UV. Risque élevé de transformation "
             "en carcinome épidermoïde invasif ; incluse dans la masse primaire de triage malin."
         ),
+        "tab2_tier2_badge": "Niveau 2 · Risque modéré",
+        "tab2_tier2_title": "Vérification requise (faible confiance)",
         "tab2_tier2_header": "### 🟡 Niveau 2 : Risque modéré — Vérification requise",
         "tab2_tier2_desc": (
             "Lésions prédites comme bénignes mais dont la confiance calibrée du modèle est inférieure à "
-            "**${confidence_threshold_pct}\\%$**. Un examen par un spécialiste est recommandé en raison "
+            "**{confidence_threshold_pct}%**. Un examen par un spécialiste est recommandé en raison "
             "de l'incertitude de classification."
         ),
+        "tab2_tier3_badge": "Niveau 3 · Risque faible",
+        "tab2_tier3_title": "Affections dermatologiques bénignes",
         "tab2_tier3_header": "### 🟢 Niveau 3 : Risque faible — Affections bénignes",
         "tab2_tier3_desc": (
             "Affections cutanées non cancéreuses. Classées à faible risque uniquement lorsque la "
-            "confiance du modèle est $\\ge {confidence_threshold_pct}\\%$ et que la masse maligne totale "
-            "est $< {malignant_threshold_pct}\\%$."
+            "confiance du modèle est ≥ {confidence_threshold_pct}% et que la masse maligne totale "
+            "est < {malignant_threshold_pct}%."
         ),
         "tab2_nv_subtitle": "**Grain de beauté bénin**",
         "tab2_nv_desc": "Prolifération bénigne fréquente de mélanocytes.",
@@ -526,6 +634,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         "tab3_calib_temp": "**Température de calibration optimale ($T$) :** `{temp:.6f}`",
         "tab3_logit_check": "**Contrôle de reconstitution des logits :** `{status}`",
+        "tab3_kpi_temp_label": "Température de calibration optimale (T)",
+        "tab3_kpi_temp_sub": "Chargée dynamiquement depuis calibration_temperature.pkl",
+        "tab3_kpi_logit_label": "Intégrité de reconstitution des logits",
+        "tab3_kpi_logit_sub": "Écart maximal absolu de reconstruction softmax",
         "sanity_passed": "RÉUSSI (Écart max : {max_diff:.8f})",
         "sanity_failed": "ÉCHEC (Écart max : {max_diff:.8f})",
         "tab3_val_metrics_header": "#### 📈 Métriques globales de performance en validation",
@@ -568,6 +680,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "plot_secondary_5": "Figure S5 : Matrice de confusion — CNN autonome (images uniquement)",
         "plot_secondary_6": "Figure S6 : Matrice de confusion — Forêt aléatoire (métadonnées uniquement)",
         "plot_secondary_7": "Figure S7 : Matrice de confusion — XGBoost (métadonnées uniquement)",
+        # Hidden Admin Gate (rendered only when ?admin=true or authenticated)
+        "admin_gate_title": "Accès de session restreint",
+        "admin_password_label": "Phrase de passe d'accès",
+        "admin_password_placeholder": "Saisir les identifiants...",
+        "admin_unlock_button": "S'authentifier",
+        "admin_invalid_password": "Échec de l'authentification. Veuillez vérifier vos identifiants.",
+        "admin_active_badge": "🔓 Session de diagnostics avancés active",
+        "admin_lock_button": "🔒 Verrouiller / Quitter le mode Admin",
     },
 }
 

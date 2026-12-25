@@ -1,7 +1,8 @@
 google-genai
-streamlit
-numpy
+streamlit>=1.68,<2
+numpy==1.26.4
 pandas
+pyarrow>=17,<20
 pillow
 scikit-learn==1.6.1
 tensorflow

@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import os
 import sys
 import warnings
@@ -30,6 +31,18 @@ from i18n import (
     get_sex_label,
     t,
 )
+from ui_theme import (
+    inject_clinical_theme,
+    render_admin_diagnostics_kpis,
+    render_brand_header,
+    render_clinical_note_card,
+    render_empty_studio_card,
+    render_kpi_strip,
+    render_lesion_viewport,
+    render_probability_bars,
+    render_skin_lesion_library,
+    render_triage_banner,
+)
 
 # Reconfigure stdout for Windows terminal compatibility
 if hasattr(sys.stdout, "reconfigure"):
@@ -45,6 +58,44 @@ CLINICAL_SUMMARY_MODELS = (
     "gemma-4-26b-a4b-it",
     "gemma-4-31b-it",
 )
+
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def resolve_admin_password_hash() -> str:
+    """Resolve the SHA-256 hex digest for the hidden admin gate (fails closed):
+    1. st.secrets.get("ADMIN_PASSWORD_HASH") (guarded if secrets.toml is absent)
+    2. os.getenv("ADMIN_PASSWORD_HASH")
+    3. Empty string "" (fail closed — no hardcoded fallback)
+    """
+    try:
+        secret_hash = st.secrets.get("ADMIN_PASSWORD_HASH")
+        if isinstance(secret_hash, str) and secret_hash.strip():
+            return secret_hash.strip().lower()
+    except Exception:
+        pass
+
+    env_hash = os.getenv("ADMIN_PASSWORD_HASH")
+    if isinstance(env_hash, str) and env_hash.strip():
+        return env_hash.strip().lower()
+
+    return ""
+
+
+def verify_admin_password(entered_password: str, expected_hash: str) -> bool:
+    """Verify entered credentials against a 64-char SHA-256 hex digest in constant time.
+
+    Fails closed when expected_hash is unset/malformed or entered_password is empty.
+    """
+    if not isinstance(expected_hash, str):
+        return False
+    normalized_hash = expected_hash.strip().lower()
+    if len(normalized_hash) != 64 or any(ch not in _HEX_CHARS for ch in normalized_hash):
+        return False
+    if not isinstance(entered_password, str) or not entered_password:
+        return False
+    entered_digest = hashlib.sha256(entered_password.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(entered_digest, normalized_hash)
 
 
 def resolve_gemini_api_key(sidebar_value: str | None = None) -> str:
@@ -381,6 +432,7 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
+    inject_clinical_theme()
 
     # Sidebar Language Switcher (preserves all widget states across EN/FR toggles)
     lang = st.sidebar.radio(
@@ -390,6 +442,11 @@ def main():
         horizontal=True,
         key="lang",
     )
+
+    # Invisible ?admin=true gate state (persists across EN <-> FR language toggles)
+    st.session_state.setdefault("admin_authenticated", False)
+    is_admin_url = str(st.query_params.get("admin", "false")).strip().lower() == "true"
+    is_admin_authenticated = bool(st.session_state["admin_authenticated"])
 
     with st.spinner(t("spinner_init_models", lang)):
         (
@@ -427,16 +484,9 @@ def main():
             st.session_state["patient_sex"] = sex_categories[0]
             st.session_state["patient_loc"] = loc_categories[0]
 
-    # Sidebar - Patient Demographics & Image Input
+    # Sidebar - Patient Demographics & Image Input (Always visible to Doctors)
     st.sidebar.markdown("---")
     st.sidebar.header(t("sidebar_header", lang))
-    st.sidebar.markdown("---")
-    st.sidebar.subheader(t("sidebar_benchmark_header", lang))
-    load_demo = st.sidebar.checkbox(
-        t("sidebar_load_demo_label", lang),
-        key="load_demo_checkbox",
-        on_change=_on_demo_toggle,
-    )
 
     uploaded_file = st.sidebar.file_uploader(
         t("sidebar_upload_label", lang),
@@ -466,33 +516,90 @@ def main():
         key="patient_loc",
     )
 
-    st.sidebar.markdown("---")
-    sidebar_gemini_api_key = st.sidebar.text_input(
-        t("sidebar_gemini_key_label", lang),
-        value="",
-        type="password",
-        key="gemini_api_key_input",
-    )
-    gemini_api_key = resolve_gemini_api_key(sidebar_gemini_api_key)
+    # Admin-only sidebar controls (strictly hidden unless admin_authenticated is True)
+    if is_admin_authenticated:
+        st.sidebar.markdown("---")
+        st.sidebar.subheader(t("sidebar_benchmark_header", lang))
+        load_demo = st.sidebar.checkbox(
+            t("sidebar_load_demo_label", lang),
+            key="load_demo_checkbox",
+            on_change=_on_demo_toggle,
+        )
 
-    st.sidebar.markdown("---")
-    st.sidebar.subheader(t("sidebar_about_header", lang))
-    st.sidebar.markdown(t("sidebar_about_body", lang, temp=T))
+        st.sidebar.markdown("---")
+        sidebar_gemini_api_key = st.sidebar.text_input(
+            t("sidebar_gemini_key_label", lang),
+            value="",
+            type="password",
+            key="gemini_api_key_input",
+        )
+
+        st.sidebar.markdown("---")
+        st.sidebar.subheader(t("sidebar_about_header", lang))
+        st.sidebar.markdown(t("sidebar_about_body", lang, temp=T))
+    else:
+        load_demo = False
+        sidebar_gemini_api_key = ""
+
+    # Always resolve API key (keeps st.secrets / GEMINI_API_KEY env working in Doctor View)
+    gemini_api_key = resolve_gemini_api_key(sidebar_gemini_api_key)
 
     st.sidebar.markdown("---")
     st.sidebar.caption(t("sidebar_disclaimer", lang))
 
-    # Main Title & Navigation Tabs
-    st.title(t("main_title", lang))
-    st.markdown(t("main_subtitle", lang))
+    # Discreet Admin Gate Card (ZERO elements rendered unless ?admin=true or authenticated)
+    if is_admin_url or is_admin_authenticated:
+        st.sidebar.markdown("---")
+        if not is_admin_authenticated:
+            with st.sidebar.form("admin_gate_form", clear_on_submit=True):
+                st.caption(t("admin_gate_title", lang))
+                entered_pw = st.text_input(
+                    t("admin_password_label", lang),
+                    type="password",
+                    placeholder=t("admin_password_placeholder", lang),
+                    key="admin_password_input",
+                )
+                submitted = st.form_submit_button(
+                    t("admin_unlock_button", lang),
+                    width="stretch",
+                )
+                if submitted:
+                    expected_hash = resolve_admin_password_hash()
+                    if verify_admin_password(entered_pw, expected_hash):
+                        st.session_state["admin_authenticated"] = True
+                        st.session_state.pop("admin_auth_error", None)
+                        st.rerun()
+                    else:
+                        st.session_state["admin_auth_error"] = True
+                        st.warning(t("admin_invalid_password", lang))
+        else:
+            st.sidebar.caption(t("admin_active_badge", lang))
+            if st.sidebar.button(
+                t("admin_lock_button", lang),
+                key="admin_lock_btn",
+                width="stretch",
+            ):
+                st.session_state["admin_authenticated"] = False
+                st.session_state.pop("gemini_api_key_input", None)
+                st.session_state.pop("load_demo_checkbox", None)
+                st.session_state.pop("clinical_notes_cache", None)
+                st.session_state.pop("admin_auth_error", None)
+                st.query_params.pop("admin", None)
+                st.rerun()
 
-    tab1, tab2, tab3 = st.tabs(
-        [
-            t("tab_diagnostic", lang),
-            t("tab_library", lang),
-            t("tab_diagnostics", lang),
-        ]
-    )
+    # Main Brand Header & Navigation Tabs (2 tabs for Doctors, 3 tabs for Admin)
+    render_brand_header(lang)
+
+    tab_labels = [
+        t("tab_diagnostic", lang),
+        t("tab_library", lang),
+    ]
+    if is_admin_authenticated:
+        tab_labels.append(t("tab_diagnostics", lang))
+
+    tabs = st.tabs(tab_labels)
+    tab1, tab2 = tabs[0], tabs[1]
+    tab3 = tabs[2] if is_admin_authenticated else None
 
     malignant_threshold_pct = f"{MALIGNANT_MASS_THRESHOLD * 100:.1f}"
     confidence_threshold_pct = f"{BENIGN_CONFIDENCE_THRESHOLD * 100:.1f}"
@@ -501,8 +608,6 @@ def main():
     # TAB 1: DIAGNOSTIC STUDIO
     # ==========================================================================
     with tab1:
-        col1, col2 = st.columns([1, 1.2])
-
         image_to_process = None
         image_bytes = None
         demo_missing = False
@@ -520,22 +625,18 @@ def main():
                 demo_missing = True
 
         if image_to_process is not None and image_bytes is not None:
+            col1, col2 = st.columns([1, 1.25], gap="large")
+
             with col1:
-                st.subheader(t("tab1_preview_header", lang))
-                st.image(image_to_process, use_container_width=True)
-                st.info(
-                    t(
-                        "tab1_metadata_summary",
-                        lang,
-                        age=age,
-                        sex=get_sex_label(selected_sex_raw, lang),
-                        site=get_localization_label(selected_loc_raw, lang),
-                    )
+                render_lesion_viewport(
+                    image_to_process=image_to_process,
+                    age=age,
+                    sex_label=get_sex_label(selected_sex_raw, lang),
+                    site_label=get_localization_label(selected_loc_raw, lang),
+                    lang=lang,
                 )
 
             with col2:
-                st.subheader(t("tab1_analysis_header", lang))
-
                 with st.spinner(t("spinner_inference", lang)):
                     result = run_multimodal_inference(
                         image_bytes=image_bytes,
@@ -563,6 +664,11 @@ def main():
                             malignant_mass=malignant_mass,
                             malignant_threshold_pct=malignant_threshold_pct,
                         )
+                        metric_pill = t(
+                            "triage_metric_malignant_mass",
+                            lang,
+                            malignant_mass=malignant_mass,
+                        )
                     elif triage_status == "green":
                         triage_decision = t("triage_green_decision", lang)
                         triage_desc = t(
@@ -570,6 +676,11 @@ def main():
                             lang,
                             confidence=confidence,
                             malignant_mass=malignant_mass,
+                        )
+                        metric_pill = t(
+                            "triage_metric_confidence",
+                            lang,
+                            confidence=confidence,
                         )
                     else:
                         triage_decision = t("triage_orange_decision", lang)
@@ -579,66 +690,46 @@ def main():
                             confidence=confidence,
                             confidence_threshold=BENIGN_CONFIDENCE_THRESHOLD,
                         )
-
-                    triage_prefix = t("triage_decision_prefix", lang)
-                    if triage_status == "red":
-                        st.error(f"🔴 **{triage_prefix}: {triage_decision}**\n\n{triage_desc}")
-                    elif triage_status == "orange":
-                        st.warning(f"🟡 **{triage_prefix}: {triage_decision}**\n\n{triage_desc}")
-                    else:
-                        st.success(f"🟢 **{triage_prefix}: {triage_decision}**\n\n{triage_desc}")
-
-                    st.markdown(
-                        t(
-                            "tab1_top_class",
-                            lang,
-                            code=predicted_class_code,
-                            diagnosis=get_diagnosis_label(predicted_class_code, lang),
-                        )
-                    )
-                    st.markdown(
-                        t(
-                            "tab1_confidence_metrics",
+                        metric_pill = t(
+                            "triage_metric_confidence",
                             lang,
                             confidence=confidence,
-                            malignant_mass=malignant_mass,
                         )
+
+                    render_triage_banner(
+                        triage_status=triage_status,
+                        triage_prefix=t("triage_decision_prefix", lang),
+                        triage_decision=triage_decision,
+                        triage_desc=triage_desc,
+                        metric_pill=metric_pill,
                     )
 
-                    st.markdown("---")
-                    st.markdown(t("tab1_prob_dist_header", lang))
+                    render_kpi_strip(
+                        predicted_class_code=predicted_class_code,
+                        diagnosis_label=get_diagnosis_label(predicted_class_code, lang),
+                        confidence=confidence,
+                        malignant_mass=malignant_mass,
+                        malignant_threshold=MALIGNANT_MASS_THRESHOLD,
+                        lang=lang,
+                    )
 
-                    prob_df = pd.DataFrame(
-                        {
-                            "Class": [
-                                label_encoder.classes_[i] for i in range(len(calibrated_probs))
-                            ],
-                            "Diagnosis": [
-                                get_diagnosis_label(label_encoder.classes_[i], lang)
-                                for i in range(len(calibrated_probs))
-                            ],
-                            "Calibrated Probability": calibrated_probs,
-                            "Tier": [
-                                get_risk_badge(label_encoder.classes_[i], lang)
-                                for i in range(len(calibrated_probs))
-                            ],
-                        }
-                    ).sort_values(by="Calibrated Probability", ascending=False)
-
-                    for _, row in prob_df.iterrows():
-                        cls_code = row["Class"]
-                        prob_val = row["Calibrated Probability"]
-                        badge = get_risk_badge(cls_code, lang)
-
-                        st.write(f"{badge} **{cls_code.upper()}** - {row['Diagnosis']}")
-                        st.progress(float(prob_val), text=f"{prob_val:.2%}")
+                    prob_rows = sorted(
+                        [
+                            {
+                                "code": str(label_encoder.classes_[i]),
+                                "diagnosis": get_diagnosis_label(str(label_encoder.classes_[i]), lang),
+                                "prob": float(calibrated_probs[i]),
+                            }
+                            for i in range(len(calibrated_probs))
+                        ],
+                        key=lambda item: item["prob"],
+                        reverse=True,
+                    )
+                    render_probability_bars(prob_rows, lang=lang)
 
                     # ==========================================
                     # GEMMA 4 CLINICAL NOTE (google-genai SDK + LOCAL FALLBACK)
                     # ==========================================
-                    st.markdown("---")
-                    st.markdown(t("tab1_gemini_header", lang))
-
                     image_hash = hashlib.sha256(image_bytes).hexdigest()
                     note_cache = st.session_state.setdefault("clinical_notes_cache", {})
                     note_cache_key = (
@@ -655,7 +746,12 @@ def main():
                     )
 
                     if should_regenerate:
-                        with st.spinner(t("tab1_gemini_spinner", lang)):
+                        spinner_key = (
+                            "tab1_gemini_spinner"
+                            if is_admin_authenticated
+                            else "tab1_note_spinner_doctor"
+                        )
+                        with st.spinner(t(spinner_key, lang)):
                             note_text, note_source = generate_clinical_note(
                                 api_key=gemini_api_key,
                                 age=age,
@@ -672,211 +768,181 @@ def main():
                     else:
                         note_text, note_source = cached_entry
 
-                    st.success(note_text)
-                    if note_source in CLINICAL_SUMMARY_MODELS:
-                        st.caption(t("clinical_note_caption_gemma", lang, model_name=note_source))
-                    elif note_source == "local_no_key":
-                        st.caption(t("clinical_note_caption_local_no_key", lang))
+                    is_gemma_source = note_source in CLINICAL_SUMMARY_MODELS or str(
+                        note_source
+                    ).startswith("gemma-")
+                    if is_admin_authenticated:
+                        if is_gemma_source:
+                            note_caption = t(
+                                "clinical_note_caption_gemma",
+                                lang,
+                                model_name=note_source,
+                            )
+                        elif note_source == "local_no_key":
+                            note_caption = t("clinical_note_caption_local_no_key", lang)
+                        else:
+                            note_caption = t("clinical_note_caption_local_fallback", lang)
                     else:
-                        st.caption(t("clinical_note_caption_local_fallback", lang))
+                        if is_gemma_source:
+                            note_caption = t("clinical_note_caption_ai_doctor", lang)
+                        else:
+                            note_caption = t("clinical_note_caption_local_doctor", lang)
+
+                    render_clinical_note_card(
+                        note_text=note_text,
+                        caption_text=note_caption,
+                        lang=lang,
+                    )
 
         elif demo_missing:
             st.warning(t("tab1_demo_missing_warning", lang, demo_path=demo_path))
         else:
-            st.info(t("tab1_no_image_info", lang))
+            no_image_key = (
+                "tab1_no_image_info" if is_admin_authenticated else "tab1_no_image_info_doctor"
+            )
+            render_empty_studio_card(t(no_image_key, lang), lang=lang)
 
     # ==========================================================================
     # TAB 2: SKIN LESION LIBRARY
     # ==========================================================================
     with tab2:
-        st.subheader(t("tab2_header", lang))
-        st.markdown(t("tab2_intro", lang))
-
-        st.markdown(t("tab2_tier1_header", lang))
-        st.markdown(
-            t("tab2_tier1_desc", lang, malignant_threshold_pct=malignant_threshold_pct)
+        render_skin_lesion_library(
+            lang=lang,
+            malignant_threshold_pct=malignant_threshold_pct,
+            confidence_threshold_pct=confidence_threshold_pct,
         )
-
-        col_t1_a, col_t1_b, col_t1_c = st.columns(3)
-        with col_t1_a:
-            st.error(f"#### 🔴 MEL — {get_diagnosis_label('mel', lang)}")
-            st.markdown(t("tab2_mel_subtitle", lang))
-            st.caption(t("tab2_mel_desc", lang))
-        with col_t1_b:
-            st.error(f"#### 🔴 BCC — {get_diagnosis_label('bcc', lang)}")
-            st.markdown(t("tab2_bcc_subtitle", lang))
-            st.caption(t("tab2_bcc_desc", lang))
-        with col_t1_c:
-            st.error(f"#### 🔴 AKIEC — {get_diagnosis_label('akiec', lang)}")
-            st.markdown(t("tab2_akiec_subtitle", lang))
-            st.caption(t("tab2_akiec_desc", lang))
-
-        st.markdown("---")
-
-        st.markdown(t("tab2_tier2_header", lang))
-        st.markdown(
-            t("tab2_tier2_desc", lang, confidence_threshold_pct=confidence_threshold_pct)
-        )
-
-        st.markdown("---")
-
-        st.markdown(t("tab2_tier3_header", lang))
-        st.markdown(
-            t(
-                "tab2_tier3_desc",
-                lang,
-                confidence_threshold_pct=confidence_threshold_pct,
-                malignant_threshold_pct=malignant_threshold_pct,
-            )
-        )
-
-        col_t3_a, col_t3_b, col_t3_c, col_t3_d = st.columns(4)
-        with col_t3_a:
-            st.success(f"#### 🟢 NV — {get_diagnosis_label('nv', lang)}")
-            st.markdown(t("tab2_nv_subtitle", lang))
-            st.caption(t("tab2_nv_desc", lang))
-        with col_t3_b:
-            st.success(f"#### 🟢 BKL — {get_diagnosis_label('bkl', lang)}")
-            st.markdown(t("tab2_bkl_subtitle", lang))
-            st.caption(t("tab2_bkl_desc", lang))
-        with col_t3_c:
-            st.success(f"#### 🟢 VASC — {get_diagnosis_label('vasc', lang)}")
-            st.markdown(t("tab2_vasc_subtitle", lang))
-            st.caption(t("tab2_vasc_desc", lang))
-        with col_t3_d:
-            st.success(f"#### 🟢 DF — {get_diagnosis_label('df', lang)}")
-            st.markdown(t("tab2_df_subtitle", lang))
-            st.caption(t("tab2_df_desc", lang))
 
     # ==========================================================================
-    # TAB 3: MODEL DIAGNOSTICS & CALIBRATION
+    # TAB 3: MODEL DIAGNOSTICS & CALIBRATION (ADMIN ONLY)
     # ==========================================================================
-    with tab3:
-        st.subheader(t("tab3_header", lang))
-        st.markdown(t("tab3_intro", lang))
+    if is_admin_authenticated and tab3 is not None:
+        with tab3:
+            st.subheader(t("tab3_header", lang))
+            st.markdown(t("tab3_intro", lang))
 
-        sanity_status_str = (
-            t("sanity_passed", lang, max_diff=sanity_max_diff)
-            if sanity_passed
-            else t("sanity_failed", lang, max_diff=sanity_max_diff)
-        )
-
-        col_diag1, col_diag2 = st.columns(2)
-        with col_diag1:
-            st.info(t("tab3_calib_temp", lang, temp=T))
-        with col_diag2:
-            st.info(t("tab3_logit_check", lang, status=sanity_status_str))
-
-        st.markdown("---")
-
-        col_tab_a, col_tab_b = st.columns(2)
-
-        with col_tab_a:
-            st.markdown(t("tab3_val_metrics_header", lang))
-            metrics_df = pd.DataFrame(
-                {
-                    t("tab3_col_metric", lang): [
-                        t("metric_accuracy", lang),
-                        t("metric_balanced_accuracy", lang),
-                        t("metric_macro_recall", lang),
-                        t("metric_macro_precision", lang),
-                        t("metric_macro_f1", lang),
-                    ],
-                    t("tab3_col_fusion_model", lang): [
-                        "72.59%",
-                        "71.78%",
-                        "71.78%",
-                        "56.63%",
-                        "62.04%",
-                    ],
-                }
+            sanity_status_str = (
+                t("sanity_passed", lang, max_diff=sanity_max_diff)
+                if sanity_passed
+                else t("sanity_failed", lang, max_diff=sanity_max_diff)
             )
-            st.table(metrics_df)
 
-        with col_tab_b:
-            st.markdown(t("tab3_tradeoff_header", lang))
-            tradeoff_data = pd.DataFrame(
-                {
-                    t("tab3_col_threshold", lang): [0.0, 0.5, 0.6, 0.7, 0.8, 0.9],
-                    t("tab3_col_coverage", lang): [
-                        "100.0%",
-                        "80.9%",
-                        "68.0%",
-                        "57.0%",
-                        "45.6%",
-                        "36.5%",
-                    ],
-                    t("tab3_col_retained_accuracy", lang): [
-                        "72.59%",
-                        "81.17%",
-                        "86.59%",
-                        "91.60%",
-                        "95.04%",
-                        "97.26%",
-                    ],
-                    t("tab3_col_retained_recall", lang): [
-                        "71.78%",
-                        "78.77%",
-                        "82.20%",
-                        "85.66%",
-                        "85.04%",
-                        "78.07%",
-                    ],
-                }
+            render_admin_diagnostics_kpis(
+                temp=T,
+                sanity_passed=sanity_passed,
+                sanity_status_str=sanity_status_str,
+                lang=lang,
             )
-            st.table(tradeoff_data)
 
-        st.markdown("---")
+            st.markdown("---")
 
-        st.markdown(t("tab3_primary_gallery_header", lang))
-        st.markdown(t("tab3_primary_gallery_desc", lang))
+            col_tab_a, col_tab_b = st.columns(2)
 
-        plots_dir = os.path.join("artifacts", "plots")
+            with col_tab_a:
+                st.markdown(t("tab3_val_metrics_header", lang))
+                metrics_df = pd.DataFrame(
+                    {
+                        t("tab3_col_metric", lang): [
+                            t("metric_accuracy", lang),
+                            t("metric_balanced_accuracy", lang),
+                            t("metric_macro_recall", lang),
+                            t("metric_macro_precision", lang),
+                            t("metric_macro_f1", lang),
+                        ],
+                        t("tab3_col_fusion_model", lang): [
+                            "72.59%",
+                            "71.78%",
+                            "71.78%",
+                            "56.63%",
+                            "62.04%",
+                        ],
+                    }
+                )
+                st.table(metrics_df)
 
-        primary_plots = [
-            ("final_comparison_overall.png", t("plot_primary_1", lang)),
-            ("final_comparison_per_class_recall.png", t("plot_primary_2", lang)),
-            ("reliability_diagram_calibrated.png", t("plot_primary_3", lang)),
-            ("confidence_threshold_tradeoff.png", t("plot_primary_4", lang)),
-            ("confusion_matrix_fusion.png", t("plot_primary_5", lang)),
-            ("final_comparison_confusion_matrices.png", t("plot_primary_6", lang)),
-        ]
+            with col_tab_b:
+                st.markdown(t("tab3_tradeoff_header", lang))
+                tradeoff_data = pd.DataFrame(
+                    {
+                        t("tab3_col_threshold", lang): [0.0, 0.5, 0.6, 0.7, 0.8, 0.9],
+                        t("tab3_col_coverage", lang): [
+                            "100.0%",
+                            "80.9%",
+                            "68.0%",
+                            "57.0%",
+                            "45.6%",
+                            "36.5%",
+                        ],
+                        t("tab3_col_retained_accuracy", lang): [
+                            "72.59%",
+                            "81.17%",
+                            "86.59%",
+                            "91.60%",
+                            "95.04%",
+                            "97.26%",
+                        ],
+                        t("tab3_col_retained_recall", lang): [
+                            "71.78%",
+                            "78.77%",
+                            "82.20%",
+                            "85.66%",
+                            "85.04%",
+                            "78.07%",
+                        ],
+                    }
+                )
+                st.table(tradeoff_data)
 
-        col_p1, col_p2 = st.columns(2)
-        rendered_primary = 0
+            st.markdown("---")
 
-        for idx, (fname, title) in enumerate(primary_plots):
-            fpath = os.path.join(plots_dir, fname)
-            target_col = col_p1 if (idx % 2 == 0) else col_p2
-            with target_col:
-                if os.path.exists(fpath):
-                    st.image(fpath, caption=title, use_container_width=True)
-                    rendered_primary += 1
-                else:
-                    st.warning(t("tab3_chart_missing", lang, fname=fname, plots_dir=plots_dir))
+            st.markdown(t("tab3_primary_gallery_header", lang))
+            st.markdown(t("tab3_primary_gallery_desc", lang))
 
-        st.markdown("---")
+            plots_dir = os.path.join("artifacts", "plots")
 
-        with st.expander(t("tab3_secondary_expander", lang)):
-            st.markdown(t("tab3_secondary_desc", lang))
-
-            secondary_plots = [
-                ("class_distribution.png", t("plot_secondary_1", lang)),
-                ("sample_images_per_class.png", t("plot_secondary_2", lang)),
-                ("cnn_training_curves.png", t("plot_secondary_3", lang)),
-                ("fusion_training_curves.png", t("plot_secondary_4", lang)),
-                ("confusion_matrix_cnn.png", t("plot_secondary_5", lang)),
-                ("confusion_matrix_random_forest_(metadata_only).png", t("plot_secondary_6", lang)),
-                ("confusion_matrix_xgboost_(metadata_only).png", t("plot_secondary_7", lang)),
+            primary_plots = [
+                ("final_comparison_overall.png", t("plot_primary_1", lang)),
+                ("final_comparison_per_class_recall.png", t("plot_primary_2", lang)),
+                ("reliability_diagram_calibrated.png", t("plot_primary_3", lang)),
+                ("confidence_threshold_tradeoff.png", t("plot_primary_4", lang)),
+                ("confusion_matrix_fusion.png", t("plot_primary_5", lang)),
+                ("final_comparison_confusion_matrices.png", t("plot_primary_6", lang)),
             ]
 
-            col_s1, col_s2 = st.columns(2)
-            for idx, (fname, title) in enumerate(secondary_plots):
+            col_p1, col_p2 = st.columns(2)
+            rendered_primary = 0
+
+            for idx, (fname, title) in enumerate(primary_plots):
                 fpath = os.path.join(plots_dir, fname)
-                target_col = col_s1 if (idx % 2 == 0) else col_s2
+                target_col = col_p1 if (idx % 2 == 0) else col_p2
                 with target_col:
                     if os.path.exists(fpath):
-                        st.image(fpath, caption=title, use_container_width=True)
+                        st.image(fpath, caption=title, width="stretch")
+                        rendered_primary += 1
+                    else:
+                        st.warning(t("tab3_chart_missing", lang, fname=fname, plots_dir=plots_dir))
+
+            st.markdown("---")
+
+            with st.expander(t("tab3_secondary_expander", lang)):
+                st.markdown(t("tab3_secondary_desc", lang))
+
+                secondary_plots = [
+                    ("class_distribution.png", t("plot_secondary_1", lang)),
+                    ("sample_images_per_class.png", t("plot_secondary_2", lang)),
+                    ("cnn_training_curves.png", t("plot_secondary_3", lang)),
+                    ("fusion_training_curves.png", t("plot_secondary_4", lang)),
+                    ("confusion_matrix_cnn.png", t("plot_secondary_5", lang)),
+                    ("confusion_matrix_random_forest_(metadata_only).png", t("plot_secondary_6", lang)),
+                    ("confusion_matrix_xgboost_(metadata_only).png", t("plot_secondary_7", lang)),
+                ]
+
+                col_s1, col_s2 = st.columns(2)
+                for idx, (fname, title) in enumerate(secondary_plots):
+                    fpath = os.path.join(plots_dir, fname)
+                    target_col = col_s1 if (idx % 2 == 0) else col_s2
+                    with target_col:
+                        if os.path.exists(fpath):
+                            st.image(fpath, caption=title, width="stretch")
 
 
 if __name__ == "__main__":

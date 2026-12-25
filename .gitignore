@@ -25,3 +25,5 @@ verify_melanomas.py
 # Checkpoints & Archives (prevent duplicating model files)
 artifacts/checkpoints/
 *.zip
+
+.venv/
