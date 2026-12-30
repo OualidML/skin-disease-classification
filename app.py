@@ -425,6 +425,14 @@ def main():
     if current_lang not in SUPPORTED_LANGUAGES:
         current_lang = "en"
 
+    # Initialize language-independent UI theme mode (defaults to Light Mode)
+    if "ui_theme_mode" not in st.session_state or st.session_state["ui_theme_mode"] not in (
+        "light",
+        "dark",
+    ):
+        st.session_state["ui_theme_mode"] = "light"
+    theme_mode = st.session_state["ui_theme_mode"]
+
     # App title and page configuration (must be first Streamlit call)
     st.set_page_config(
         page_title=t("page_title", current_lang),
@@ -432,7 +440,7 @@ def main():
         layout="wide",
         initial_sidebar_state="expanded",
     )
-    inject_clinical_theme()
+    inject_clinical_theme(theme=theme_mode)
 
     # Sidebar Language Switcher (preserves all widget states across EN/FR toggles)
     lang = st.sidebar.radio(
@@ -441,6 +449,15 @@ def main():
         format_func=lambda code: LANGUAGE_LABELS[code],
         horizontal=True,
         key="lang",
+    )
+
+    # Sidebar Light / Dark Clinical Theme Switcher (fixed internal keys, persists across EN/FR)
+    theme_mode = st.sidebar.radio(
+        t("theme_mode_label", lang),
+        options=["light", "dark"],
+        format_func=lambda m: t(f"theme_{m}", lang),
+        horizontal=True,
+        key="ui_theme_mode",
     )
 
     # Invisible ?admin=true gate state (persists across EN <-> FR language toggles)
@@ -588,7 +605,7 @@ def main():
                 st.rerun()
 
     # Main Brand Header & Navigation Tabs (2 tabs for Doctors, 3 tabs for Admin)
-    render_brand_header(lang)
+    render_brand_header(lang, theme=theme_mode)
 
     tab_labels = [
         t("tab_diagnostic", lang),

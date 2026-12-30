@@ -47,6 +47,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Page & Language Switcher
         "page_title": "Dermälyx — Dermatological Diagnostic Assistant",
         "language_label": "🌐 Language / Langue",
+        "theme_mode_label": "Appearance",
+        "theme_light": "☀️ Light",
+        "theme_dark": "🌙 Dark",
         "spinner_init_models": "Initializing multimodal pipelines and models...",
         "spinner_inference": "Computing multimodal inference...",
         # Brand Identity Header
@@ -370,6 +373,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Page & Language Switcher
         "page_title": "Dermälyx — Assistant de Diagnostic Dermatologique",
         "language_label": "🌐 Language / Langue",
+        "theme_mode_label": "Apparence",
+        "theme_light": "☀️ Clair",
+        "theme_dark": "🌙 Sombre",
         "spinner_init_models": "Initialisation des pipelines multimodaux et des modèles...",
         "spinner_inference": "Calcul de l'inférence multimodale...",
         # Brand Identity Header

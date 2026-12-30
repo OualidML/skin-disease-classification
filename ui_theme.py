@@ -1,7 +1,7 @@
-"""Daylight Clinical EHR theme, embedded dermoscopic SVG background, and Dermälyx brand identity.
+"""Clinical EHR theme (Light & Dark), embedded dermoscopic SVG background, and Dermälyx brand identity.
 
-Pure embedded CSS + inline SVG implementation:
-- Zero external image files.
+Pure embedded CSS + static PNG brand lockup implementation:
+- Loads the official static logo at assets/dermalyx_logo.png (never recreates via SVG).
 - Zero external font CDNs (uses clean system medical sans-serif stack).
 - Strictly presentation-only; performs zero ML inference or preprocessing logic.
 """
@@ -12,6 +12,7 @@ import base64
 import html
 import io
 import math
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -19,6 +20,15 @@ import streamlit as st
 from PIL import Image, ImageOps
 
 from i18n import get_diagnosis_label, t
+
+SUPPORTED_THEMES = ("light", "dark")
+LOGO_PATH = Path(__file__).resolve().parent / "assets" / "dermalyx_logo.png"
+
+
+def _normalize_theme(theme: str = "light") -> str:
+    """Normalize UI theme mode to canonical 'light' or 'dark'."""
+    val = str(theme).strip().lower()
+    return val if val in SUPPORTED_THEMES else "light"
 
 
 def _compact_html(markup: str) -> str:
@@ -80,7 +90,7 @@ _ICON_UPLOAD_DERM = (
 )
 
 
-def _build_dermoscopic_watermark_svg() -> str:
+def _build_dermoscopic_watermark_svg(theme: str = "light") -> str:
     """Build a subtle, tileable polarized dermoscopic optical watermark SVG.
 
     Includes:
@@ -88,8 +98,14 @@ def _build_dermoscopic_watermark_svg() -> str:
     - Precision crosshair reticle ticks
     - Millimeter calibration markings
     - Minimal hexagonal/cellular mesh geometry
-    All strokes use very low opacity (~0.035-0.065) so clinical text stays razor-sharp.
+    All strokes use very low opacity so clinical text stays razor-sharp in both modes.
     """
+    is_dark = _normalize_theme(theme) == "dark"
+    primary_stroke = "#94A3B8" if is_dark else "#0B1B3D"
+    teal_stroke = "#14B8A6" if is_dark else "#0D9488"
+    cyan_stroke = "#22D3EE" if is_dark else "#06B6D4"
+    op_scale = 1.25 if is_dark else 1.0
+
     radial_ticks: list[str] = []
     cx, cy = 180.0, 180.0
     for deg in range(0, 360, 15):
@@ -102,11 +118,12 @@ def _build_dermoscopic_watermark_svg() -> str:
         y1 = cy + r_inner * math.sin(rad)
         x2 = cx + r_outer * math.cos(rad)
         y2 = cy + r_outer * math.sin(rad)
-        opacity = "0.065" if is_cardinal else ("0.055" if is_major else "0.042")
+        base_op = 0.065 if is_cardinal else (0.055 if is_major else 0.042)
+        opacity = f"{min(0.11, base_op * op_scale):.3f}"
         width = "1.0" if is_cardinal else "0.7"
         radial_ticks.append(
             f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" '
-            f'stroke="#0B1B3D" stroke-width="{width}" stroke-opacity="{opacity}"/>'
+            f'stroke="{primary_stroke}" stroke-width="{width}" stroke-opacity="{opacity}"/>'
         )
 
     # Millimeter calibration ticks along horizontal & vertical crosshair axes
@@ -115,18 +132,19 @@ def _build_dermoscopic_watermark_svg() -> str:
         if abs(offset) < 24:
             continue
         tick_half = 4.5 if offset % 50 == 0 else 2.2
-        opacity = "0.06" if offset % 50 == 0 else "0.042"
+        base_op = 0.06 if offset % 50 == 0 else 0.042
+        opacity = f"{min(0.10, base_op * op_scale):.3f}"
         # Horizontal axis ticks
         hx = cx + offset
         mm_ticks.append(
             f'<line x1="{hx:.1f}" y1="{cy - tick_half:.1f}" x2="{hx:.1f}" y2="{cy + tick_half:.1f}" '
-            f'stroke="#0D9488" stroke-width="0.75" stroke-opacity="{opacity}"/>'
+            f'stroke="{teal_stroke}" stroke-width="0.75" stroke-opacity="{opacity}"/>'
         )
         # Vertical axis ticks
         vy = cy + offset
         mm_ticks.append(
             f'<line x1="{cx - tick_half:.1f}" y1="{vy:.1f}" x2="{cx + tick_half:.1f}" y2="{vy:.1f}" '
-            f'stroke="#0D9488" stroke-width="0.75" stroke-opacity="{opacity}"/>'
+            f'stroke="{teal_stroke}" stroke-width="0.75" stroke-opacity="{opacity}"/>'
         )
 
     # Minimal hexagonal / cellular mesh motifs positioned cleanly in tile corners
@@ -142,6 +160,7 @@ def _build_dermoscopic_watermark_svg() -> str:
     ]
     hex_paths: list[str] = []
     hex_r = 15.0
+    hex_op = f"{min(0.08, 0.045 * op_scale):.3f}"
     for hx, hy in hex_centers:
         pts = [
             f"{hx + hex_r * math.cos(math.radians(60 * k)):.2f},"
@@ -149,9 +168,15 @@ def _build_dermoscopic_watermark_svg() -> str:
             for k in range(6)
         ]
         hex_paths.append(
-            f'<polygon points="{" ".join(pts)}" fill="none" stroke="#0B1B3D" '
-            f'stroke-width="0.7" stroke-opacity="0.045"/>'
+            f'<polygon points="{" ".join(pts)}" fill="none" stroke="{primary_stroke}" '
+            f'stroke-width="0.7" stroke-opacity="{hex_op}"/>'
         )
+
+    arc_op = f"{min(0.08, 0.045 * op_scale):.3f}"
+    ring_op_1 = f"{min(0.09, 0.055 * op_scale):.3f}"
+    ring_op_2 = f"{min(0.085, 0.048 * op_scale):.3f}"
+    core_op = f"{min(0.10, 0.06 * op_scale):.3f}"
+    axis_op = f"{min(0.085, 0.05 * op_scale):.3f}"
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360">
   <g fill="none">
@@ -159,22 +184,22 @@ def _build_dermoscopic_watermark_svg() -> str:
     {"".join(hex_paths)}
 
     <!-- Corner continuity optical arcs -->
-    <circle cx="0" cy="0" r="56" stroke="#0D9488" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="0.045"/>
-    <circle cx="360" cy="0" r="56" stroke="#0D9488" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="0.045"/>
-    <circle cx="0" cy="360" r="56" stroke="#0D9488" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="0.045"/>
-    <circle cx="360" cy="360" r="56" stroke="#0D9488" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="0.045"/>
+    <circle cx="0" cy="0" r="56" stroke="{teal_stroke}" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="{arc_op}"/>
+    <circle cx="360" cy="0" r="56" stroke="{teal_stroke}" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="{arc_op}"/>
+    <circle cx="0" cy="360" r="56" stroke="{teal_stroke}" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="{arc_op}"/>
+    <circle cx="360" cy="360" r="56" stroke="{teal_stroke}" stroke-width="0.7" stroke-dasharray="3 6" stroke-opacity="{arc_op}"/>
 
     <!-- Concentric polarized dermoscopic optical lens rings -->
-    <circle cx="180" cy="180" r="126" stroke="#0B1B3D" stroke-width="0.85" stroke-opacity="0.055"/>
-    <circle cx="180" cy="180" r="96" stroke="#0D9488" stroke-width="0.75" stroke-dasharray="4 6" stroke-opacity="0.055"/>
-    <circle cx="180" cy="180" r="60" stroke="#0B1B3D" stroke-width="0.7" stroke-opacity="0.048"/>
-    <circle cx="180" cy="180" r="22" stroke="#06B6D4" stroke-width="0.8" stroke-opacity="0.06"/>
+    <circle cx="180" cy="180" r="126" stroke="{primary_stroke}" stroke-width="0.85" stroke-opacity="{ring_op_1}"/>
+    <circle cx="180" cy="180" r="96" stroke="{teal_stroke}" stroke-width="0.75" stroke-dasharray="4 6" stroke-opacity="{ring_op_1}"/>
+    <circle cx="180" cy="180" r="60" stroke="{primary_stroke}" stroke-width="0.7" stroke-opacity="{ring_op_2}"/>
+    <circle cx="180" cy="180" r="22" stroke="{cyan_stroke}" stroke-width="0.8" stroke-opacity="{core_op}"/>
 
     <!-- Precision crosshair reticle axes (open central aperture) -->
-    <line x1="46" y1="180" x2="156" y2="180" stroke="#0B1B3D" stroke-width="0.7" stroke-opacity="0.05"/>
-    <line x1="204" y1="180" x2="314" y2="180" stroke="#0B1B3D" stroke-width="0.7" stroke-opacity="0.05"/>
-    <line x1="180" y1="46" x2="180" y2="156" stroke="#0B1B3D" stroke-width="0.7" stroke-opacity="0.05"/>
-    <line x1="180" y1="204" x2="180" y2="314" stroke="#0B1B3D" stroke-width="0.7" stroke-opacity="0.05"/>
+    <line x1="46" y1="180" x2="156" y2="180" stroke="{primary_stroke}" stroke-width="0.7" stroke-opacity="{axis_op}"/>
+    <line x1="204" y1="180" x2="314" y2="180" stroke="{primary_stroke}" stroke-width="0.7" stroke-opacity="{axis_op}"/>
+    <line x1="180" y1="46" x2="180" y2="156" stroke="{primary_stroke}" stroke-width="0.7" stroke-opacity="{axis_op}"/>
+    <line x1="180" y1="204" x2="180" y2="314" stroke="{primary_stroke}" stroke-width="0.7" stroke-opacity="{axis_op}"/>
 
     <!-- Outer radial calibration ticks -->
     {"".join(radial_ticks)}
@@ -186,170 +211,263 @@ def _build_dermoscopic_watermark_svg() -> str:
     return svg
 
 
-def get_dermoscopic_bg_data_uri() -> str:
+def get_dermoscopic_bg_data_uri(theme: str = "light") -> str:
     """Return a URL-encoded data:image/svg+xml URI for the dermoscopic watermark pattern."""
-    svg = _build_dermoscopic_watermark_svg()
+    svg = _build_dermoscopic_watermark_svg(theme=theme)
     return f"data:image/svg+xml;charset=utf-8,{quote(svg, safe='')}"
 
 
-def get_dermalyx_logo_svg(size: int = 58, aria_label: str = "Dermälyx Logo") -> str:
-    """Return a crisp, hospital-grade inline SVG emblem for Dermälyx.
+@st.cache_data(show_spinner=False)
+def _load_brand_logo_data_uri(max_width: int = 1400) -> str:
+    """Load assets/dermalyx_logo.png as a cached, display-scaled RGBA PNG data URI.
 
-    Visual elements:
-    - Circular polarized dermoscopic optical lens
-    - Outer millimeter calibration ticks (36 precision ticks)
-    - Crisp aperture / crosshair blades
-    - Subtle interconnected neural nodes inside the optical core
-    - Medical navy (#0B1B3D) -> surgical teal (#0D9488) -> diagnostic cyan (#06B6D4) gradient
+    Leaves the source asset untouched on disk and preserves full transparency.
+    Returns "" safely if the asset file is missing or unreadable.
     """
-    cx, cy = 44.0, 44.0
-    ticks: list[str] = []
-    for deg in range(0, 360, 10):
-        rad = math.radians(deg)
-        is_cardinal = deg % 90 == 0
-        is_major = deg % 30 == 0
-        r_in = 35.8 if is_cardinal else (37.2 if is_major else 38.4)
-        r_out = 41.6
-        x1 = cx + r_in * math.cos(rad)
-        y1 = cy + r_in * math.sin(rad)
-        x2 = cx + r_out * math.cos(rad)
-        y2 = cy + r_out * math.sin(rad)
-        stroke = "#0B1B3D" if is_cardinal else ("#0D9488" if is_major else "#64748B")
-        width = "1.7" if is_cardinal else ("1.25" if is_major else "0.9")
-        opacity = "0.95" if is_cardinal else ("0.85" if is_major else "0.55")
-        ticks.append(
-            f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" '
-            f'stroke="{stroke}" stroke-width="{width}" stroke-linecap="round" stroke-opacity="{opacity}"/>'
-        )
-
-    safe_label = html.escape(aria_label, quote=True)
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 88 88" role="img" aria-label="{safe_label}" class="dermalyx-logo-svg">
-  <defs>
-    <linearGradient id="dermalyx-brand-grad" x1="10%" y1="10%" x2="90%" y2="90%">
-      <stop offset="0%" stop-color="#0B1B3D"/>
-      <stop offset="56%" stop-color="#0D9488"/>
-      <stop offset="100%" stop-color="#06B6D4"/>
-    </linearGradient>
-    <linearGradient id="dermalyx-blade-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0B1B3D" stop-opacity="0.88"/>
-      <stop offset="100%" stop-color="#0D9488" stop-opacity="0.72"/>
-    </linearGradient>
-    <radialGradient id="dermalyx-lens-fill" cx="38%" cy="32%" r="68%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="65%" stop-color="#F0FDFA"/>
-      <stop offset="100%" stop-color="#E0F2FE"/>
-    </radialGradient>
-    <linearGradient id="dermalyx-synapse-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0D9488"/>
-      <stop offset="100%" stop-color="#06B6D4"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Outer millimeter calibration ticks -->
-  <g>{"".join(ticks)}</g>
-
-  <!-- Polarized optical glass housing -->
-  <circle cx="44" cy="44" r="32.5" fill="url(#dermalyx-lens-fill)" stroke="url(#dermalyx-brand-grad)" stroke-width="3.1"/>
-  <circle cx="44" cy="44" r="27.2" fill="none" stroke="#0D9488" stroke-width="0.9" stroke-opacity="0.32" stroke-dasharray="3 3.5"/>
-
-  <!-- Subtle polarized specular crescent -->
-  <path d="M 24.5 28.5 A 24.5 24.5 0 0 1 56.5 21.8" fill="none" stroke="#06B6D4" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.55"/>
-
-  <!-- Crisp optical aperture / diaphragm blades -->
-  <path d="M 44 17.5 C 52.5 18.2 59.5 23.0 63.4 30.2 C 56.2 26.8 50.0 26.4 44 28.2 Z" fill="url(#dermalyx-blade-grad)" opacity="0.22"/>
-  <path d="M 70.5 44 C 69.8 52.5 65.0 59.5 57.8 63.4 C 61.2 56.2 61.6 50.0 59.8 44 Z" fill="url(#dermalyx-blade-grad)" opacity="0.22"/>
-  <path d="M 44 70.5 C 35.5 69.8 28.5 65.0 24.6 57.8 C 31.8 61.2 38.0 61.6 44 59.8 Z" fill="url(#dermalyx-blade-grad)" opacity="0.22"/>
-  <path d="M 17.5 44 C 18.2 35.5 23.0 28.5 30.2 24.6 C 26.8 31.8 26.4 38.0 28.2 44 Z" fill="url(#dermalyx-blade-grad)" opacity="0.22"/>
-
-  <!-- Precision crosshair reticle blades -->
-  <g stroke="#0B1B3D" stroke-width="1.45" stroke-linecap="round" stroke-opacity="0.78">
-    <line x1="14.5" y1="44" x2="25.5" y2="44"/>
-    <line x1="62.5" y1="44" x2="73.5" y2="44"/>
-    <line x1="44" y1="14.5" x2="44" y2="25.5"/>
-    <line x1="44" y1="62.5" x2="44" y2="73.5"/>
-  </g>
-
-  <!-- Central calibrated optical reticle ring -->
-  <circle cx="44" cy="44" r="14.2" fill="none" stroke="url(#dermalyx-brand-grad)" stroke-width="1.35" stroke-opacity="0.65"/>
-
-  <!-- Interconnected neural nodes inside the dermoscopic core -->
-  <g stroke="url(#dermalyx-synapse-grad)" stroke-width="1.45" stroke-linecap="round" stroke-opacity="0.88">
-    <line x1="44" y1="44" x2="34.5" y2="35.5"/>
-    <line x1="44" y1="44" x2="54.2" y2="36.2"/>
-    <line x1="44" y1="44" x2="53.5" y2="53.2"/>
-    <line x1="44" y1="44" x2="34.2" y2="52.5"/>
-    <line x1="34.5" y1="35.5" x2="54.2" y2="36.2" stroke-opacity="0.5"/>
-    <line x1="54.2" y1="36.2" x2="53.5" y2="53.2" stroke-opacity="0.5"/>
-    <line x1="53.5" y1="53.2" x2="34.2" y2="52.5" stroke-opacity="0.5"/>
-    <line x1="34.2" y1="52.5" x2="34.5" y2="35.5" stroke-opacity="0.5"/>
-  </g>
-
-  <!-- Peripheral neural nodes -->
-  <circle cx="34.5" cy="35.5" r="2.7" fill="#0B1B3D"/>
-  <circle cx="34.5" cy="35.5" r="1.0" fill="#FFFFFF"/>
-
-  <circle cx="54.2" cy="36.2" r="2.7" fill="#0D9488"/>
-  <circle cx="54.2" cy="36.2" r="1.0" fill="#FFFFFF"/>
-
-  <circle cx="53.5" cy="53.2" r="2.7" fill="#06B6D4"/>
-  <circle cx="53.5" cy="53.2" r="1.0" fill="#FFFFFF"/>
-
-  <circle cx="34.2" cy="52.5" r="2.5" fill="#0D9488"/>
-  <circle cx="34.2" cy="52.5" r="0.9" fill="#FFFFFF"/>
-
-  <!-- Central diagnostic optical-neural focal node -->
-  <circle cx="44" cy="44" r="4.3" fill="url(#dermalyx-brand-grad)"/>
-  <circle cx="44" cy="44" r="1.7" fill="#FFFFFF"/>
-</svg>"""
-    return _compact_html(svg)
+    if not LOGO_PATH.exists():
+        return ""
+    try:
+        with Image.open(LOGO_PATH) as img:
+            logo = img.convert("RGBA") if img.mode != "RGBA" else img.copy()
+        if logo.width > max_width:
+            target_height = max(1, int(round(logo.height * (max_width / logo.width))))
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+            logo = logo.resize((max_width, target_height), resample)
+        buf = io.BytesIO()
+        logo.save(buf, format="PNG", optimize=True)
+        encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/png;base64,{encoded}"
+    except Exception:
+        return ""
 
 
-def get_clinical_theme_css() -> str:
-    """Return pure embedded CSS for the Daylight Clinical EHR design system."""
-    bg_uri = get_dermoscopic_bg_data_uri()
+def get_clinical_theme_css(theme: str = "light") -> str:
+    """Return pure embedded CSS for the Clinical EHR design system (Light & Dark modes)."""
+    mode = _normalize_theme(theme)
+    is_dark = mode == "dark"
+    bg_uri = get_dermoscopic_bg_data_uri(theme=mode)
+
+    if is_dark:
+        theme_vars = """
+    color-scheme: dark;
+    --bg-app: #0B1220;
+    --bg-surface: #111C2E;
+    --bg-surface-subtle: #18263C;
+    --bg-sidebar: #111C2E;
+    --bg-input: #0E1726;
+    --bg-hover: #1B2B44;
+    --text-primary: #F1F5F9;
+    --text-heading: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --text-body-strong: #E2E8F0;
+    --border-subtle: #24344C;
+    --border-strong: #334155;
+    --accent-teal: #14B8A6;
+    --accent-teal-dark: #2DD4BF;
+    --accent-teal-soft: rgba(20, 184, 166, 0.14);
+    --accent-teal-border: rgba(45, 212, 191, 0.34);
+    --accent-cyan: #22D3EE;
+    --shadow-card: 0 10px 28px -8px rgba(0, 0, 0, 0.52);
+    --shadow-sm: 0 4px 14px -6px rgba(0, 0, 0, 0.42);
+    --glow-cyan: rgba(34, 211, 238, 0.07);
+    --glow-teal: rgba(20, 184, 166, 0.07);
+    --header-grad: linear-gradient(90deg, #0E1726 0%, #14B8A6 56%, #22D3EE 100%);
+    --logo-plate-bg: #FFFFFF;
+    --logo-plate-border: 1px solid rgba(20, 184, 166, 0.42);
+    --logo-plate-radius: 14px;
+    --logo-plate-pad: 0.65rem 1.35rem;
+    --logo-plate-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.55);
+    --btn-primary-bg: linear-gradient(135deg, #0F766E 0%, #14B8A6 100%);
+    --btn-primary-border: #14B8A6;
+    --btn-primary-hover: linear-gradient(135deg, #14B8A6 0%, #22D3EE 100%);
+    --btn-primary-shadow: 0 6px 18px -6px rgba(20, 184, 166, 0.42);
+    --code-badge-bg: #1E334D;
+    --code-badge-text: #F8FAFC;
+    --code-inline-bg: #18263C;
+    --code-inline-text: #5EEAD4;
+    --progress-track: #1E293B;
+    --viewport-well-bg: #080E1A;
+    --viewport-well-border: #24344C;
+    --triage-red-bg: rgba(220, 38, 38, 0.16);
+    --triage-red-border: rgba(248, 113, 113, 0.40);
+    --triage-red-accent: #F87171;
+    --triage-red-title: #FCA5A5;
+    --triage-red-text: #FECACA;
+    --triage-red-pill-bg: rgba(220, 38, 38, 0.24);
+    --triage-red-pill-border: rgba(248, 113, 113, 0.46);
+    --triage-green-bg: rgba(5, 150, 105, 0.16);
+    --triage-green-border: rgba(52, 211, 153, 0.38);
+    --triage-green-accent: #34D399;
+    --triage-green-title: #6EE7B7;
+    --triage-green-text: #D1FAE5;
+    --triage-green-pill-bg: rgba(5, 150, 105, 0.24);
+    --triage-green-pill-border: rgba(52, 211, 153, 0.46);
+    --triage-orange-bg: rgba(217, 119, 6, 0.16);
+    --triage-orange-border: rgba(251, 191, 36, 0.38);
+    --triage-orange-accent: #FBBF24;
+    --triage-orange-title: #FCD34D;
+    --triage-orange-text: #FEF3C7;
+    --triage-orange-pill-bg: rgba(217, 119, 6, 0.24);
+    --triage-orange-pill-border: rgba(251, 191, 36, 0.46);
+    --kpi-danger-bg: linear-gradient(180deg, #111C2E 0%, rgba(220, 38, 38, 0.18) 100%);
+    --kpi-danger-border: rgba(248, 113, 113, 0.42);
+    --kpi-danger-val: #FCA5A5;
+    --kpi-safe-bg: linear-gradient(180deg, #111C2E 0%, rgba(20, 184, 166, 0.18) 100%);
+    --kpi-safe-border: rgba(45, 212, 191, 0.38);
+    --kpi-safe-val: #2DD4BF;
+    --alert-info-bg: rgba(14, 165, 233, 0.14);
+    --alert-info-border: rgba(56, 189, 248, 0.34);
+    --alert-info-text: #E0F2FE;
+    --tooltip-bg: #1E293B;
+    --tooltip-text: #F8FAFC;
+    --tooltip-border: #334155;
+    --sidebar-shadow: 4px 0 28px -12px rgba(0, 0, 0, 0.55);"""
+    else:
+        theme_vars = """
+    color-scheme: light;
+    --bg-app: #F8FAFC;
+    --bg-surface: #FFFFFF;
+    --bg-surface-subtle: #F1F5F9;
+    --bg-sidebar: #FFFFFF;
+    --bg-input: #FFFFFF;
+    --bg-hover: #F1F5F9;
+    --text-primary: #0F172A;
+    --text-heading: #0B1B3D;
+    --text-secondary: #475569;
+    --text-body-strong: #1E293B;
+    --border-subtle: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --accent-teal: #0D9488;
+    --accent-teal-dark: #0F766E;
+    --accent-teal-soft: #F0FDFA;
+    --accent-teal-border: #CCFBF1;
+    --accent-cyan: #06B6D4;
+    --shadow-card: 0 6px 20px -6px rgba(11, 27, 61, 0.08);
+    --shadow-sm: 0 2px 10px -4px rgba(11, 27, 61, 0.06);
+    --glow-cyan: rgba(6, 182, 212, 0.055);
+    --glow-teal: rgba(13, 148, 136, 0.05);
+    --header-grad: linear-gradient(90deg, #0B1B3D 0%, #0D9488 58%, #06B6D4 100%);
+    --logo-plate-bg: transparent;
+    --logo-plate-border: none;
+    --logo-plate-radius: 0;
+    --logo-plate-pad: 0;
+    --logo-plate-shadow: none;
+    --btn-primary-bg: linear-gradient(135deg, #0B1B3D 0%, #0D9488 100%);
+    --btn-primary-border: #0B1B3D;
+    --btn-primary-hover: linear-gradient(135deg, #0D9488 0%, #0F766E 100%);
+    --btn-primary-shadow: 0 6px 16px -6px rgba(11, 27, 61, 0.32);
+    --code-badge-bg: #0B1B3D;
+    --code-badge-text: #FFFFFF;
+    --code-inline-bg: #F1F5F9;
+    --code-inline-text: #0F766E;
+    --progress-track: #E2E8F0;
+    --viewport-well-bg: #0F172A;
+    --viewport-well-border: #1E293B;
+    --triage-red-bg: #FEF2F2;
+    --triage-red-border: #FECACA;
+    --triage-red-accent: #DC2626;
+    --triage-red-title: #991B1B;
+    --triage-red-text: #7F1D1D;
+    --triage-red-pill-bg: #FEE2E2;
+    --triage-red-pill-border: #FCA5A5;
+    --triage-green-bg: #ECFDF5;
+    --triage-green-border: #A7F3D0;
+    --triage-green-accent: #059669;
+    --triage-green-title: #065F46;
+    --triage-green-text: #064E3B;
+    --triage-green-pill-bg: #D1FAE5;
+    --triage-green-pill-border: #6EE7B7;
+    --triage-orange-bg: #FFFBEB;
+    --triage-orange-border: #FDE68A;
+    --triage-orange-accent: #D97706;
+    --triage-orange-title: #92400E;
+    --triage-orange-text: #78350F;
+    --triage-orange-pill-bg: #FEF3C7;
+    --triage-orange-pill-border: #FCD34D;
+    --kpi-danger-bg: linear-gradient(180deg, #FFFFFF 0%, #FEF2F2 100%);
+    --kpi-danger-border: #FECACA;
+    --kpi-danger-val: #DC2626;
+    --kpi-safe-bg: linear-gradient(180deg, #FFFFFF 0%, #F0FDFA 100%);
+    --kpi-safe-border: #CCFBF1;
+    --kpi-safe-val: #0F766E;
+    --alert-info-bg: #EFF6FF;
+    --alert-info-border: #BFDBFE;
+    --alert-info-text: #1E3A8A;
+    --tooltip-bg: #0F172A;
+    --tooltip-text: #F8FAFC;
+    --tooltip-border: #1E293B;
+    --sidebar-shadow: 4px 0 24px -14px rgba(11, 27, 61, 0.08);"""
+
     return f"""
 <style>
-:root {{
-    --ehr-bg: #F8FAFC;
-    --ehr-surface: #FFFFFF;
-    --ehr-surface-subtle: #F1F5F9;
-    --ehr-navy: #0B1B3D;
-    --ehr-text: #0F172A;
-    --ehr-text-muted: #475569;
-    --ehr-teal: #0D9488;
-    --ehr-teal-dark: #0F766E;
-    --ehr-teal-soft: #F0FDFA;
-    --ehr-cyan: #06B6D4;
-    --ehr-border: #E2E8F0;
-    --ehr-shadow: 0 6px 20px -6px rgba(11, 27, 61, 0.08);
-    --ehr-shadow-sm: 0 2px 10px -4px rgba(11, 27, 61, 0.06);
+:root {{{theme_vars}
+    /* Legacy aliases mapped to semantic theme tokens */
+    --ehr-bg: var(--bg-app);
+    --ehr-surface: var(--bg-surface);
+    --ehr-surface-subtle: var(--bg-surface-subtle);
+    --ehr-navy: var(--text-heading);
+    --ehr-text: var(--text-primary);
+    --ehr-text-muted: var(--text-secondary);
+    --ehr-teal: var(--accent-teal);
+    --ehr-teal-dark: var(--accent-teal-dark);
+    --ehr-teal-soft: var(--accent-teal-soft);
+    --ehr-cyan: var(--accent-cyan);
+    --ehr-border: var(--border-subtle);
+    --ehr-shadow: var(--shadow-card);
+    --ehr-shadow-sm: var(--shadow-sm);
     --ehr-radius: 15px;
     --ehr-font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
 }}
 
-/* Global medical typography stack (offline-safe, zero CDN imports) */
+/* Global medical typography stack (offline-safe, zero CDN imports; preserves monospace & Material icons) */
 html, body, .stApp {{
     font-family: var(--ehr-font) !important;
-    color: var(--ehr-text);
+    color: var(--text-primary);
+    background-color: var(--bg-app);
     -webkit-font-smoothing: antialiased;
 }}
 
-/* Main Daylight Clinical EHR Canvas + Polarized Glows + Embedded Dermoscopic SVG Watermark */
+/* Main Clinical EHR Canvas + Polarized Glows + Embedded Dermoscopic SVG Watermark */
 [data-testid="stAppViewContainer"] {{
-    background-color: var(--ehr-bg) !important;
+    background-color: var(--bg-app) !important;
+    color: var(--text-primary) !important;
     background-image:
-        radial-gradient(circle at 90% 6%, rgba(6, 182, 212, 0.055) 0%, rgba(6, 182, 212, 0.0) 42%),
-        radial-gradient(circle at 8% 88%, rgba(13, 148, 136, 0.05) 0%, rgba(13, 148, 136, 0.0) 44%),
+        radial-gradient(circle at 90% 6%, var(--glow-cyan) 0%, rgba(6, 182, 212, 0.0) 42%),
+        radial-gradient(circle at 8% 88%, var(--glow-teal) 0%, rgba(13, 148, 136, 0.0) 44%),
         url("{bg_uri}") !important;
     background-size: 100% 100%, 100% 100%, 360px 360px !important;
     background-repeat: no-repeat, no-repeat, repeat !important;
     background-attachment: fixed, fixed, fixed !important;
 }}
 
-/* Transparent top header bar — preserves sidebar expand/collapse accessibility */
+/* Transparent top header bar — preserves sidebar expand/collapse & toolbar visibility in both modes */
 [data-testid="stHeader"] {{
     background: transparent !important;
     border-bottom: none !important;
+}}
+
+[data-testid="stHeader"] button,
+[data-testid="stToolbar"] button,
+[data-testid="stSidebarCollapseButton"] button,
+[data-testid="collapsedControl"] button {{
+    color: var(--text-primary) !important;
+}}
+
+[data-testid="stHeader"] button svg,
+[data-testid="stToolbar"] svg,
+[data-testid="stSidebarCollapseButton"] svg,
+[data-testid="collapsedControl"] svg {{
+    color: var(--text-primary) !important;
+    fill: currentColor !important;
+}}
+
+[data-testid="stToolbar"] {{
+    color: var(--text-primary) !important;
+}}
+
+[data-testid="stToolbar"] button:hover {{
+    background-color: var(--accent-teal-soft) !important;
+    color: var(--accent-teal-dark) !important;
 }}
 
 /* Hide distracting Streamlit deploy / decoration / footer clutter */
@@ -378,190 +496,332 @@ footer,
     }}
 }}
 
-/* Sidebar — Crisp Clinical White Surface */
+/* Sidebar Surface & High-Contrast Controls */
 [data-testid="stSidebar"] {{
-    background-color: var(--ehr-surface) !important;
-    border-right: 1px solid var(--ehr-border) !important;
-    box-shadow: 4px 0 24px -14px rgba(11, 27, 61, 0.08);
+    background-color: var(--bg-sidebar) !important;
+    border-right: 1px solid var(--border-subtle) !important;
+    box-shadow: var(--sidebar-shadow);
+    color: var(--text-primary) !important;
 }}
 
 [data-testid="stSidebar"] > div:first-child {{
-    background-color: var(--ehr-surface) !important;
+    background-color: var(--bg-sidebar) !important;
 }}
 
 [data-testid="stSidebarContent"] {{
     padding-top: 1.25rem !important;
     padding-bottom: 1.75rem !important;
+    color: var(--text-primary) !important;
 }}
 
 [data-testid="stSidebar"] h1,
 [data-testid="stSidebar"] h2,
-[data-testid="stSidebar"] h3 {{
-    color: var(--ehr-navy) !important;
+[data-testid="stSidebar"] h3,
+[data-testid="stSidebar"] h4 {{
+    color: var(--text-heading) !important;
     letter-spacing: -0.015em;
     font-weight: 700 !important;
+}}
+
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] label,
+[data-testid="stSidebar"] li,
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] * {{
+    color: var(--text-primary) !important;
+}}
+
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
+[data-testid="stSidebar"] small {{
+    color: var(--text-secondary) !important;
+}}
+
+[data-testid="stSidebar"] a,
+.stApp a {{
+    color: var(--accent-teal-dark) !important;
 }}
 
 [data-testid="stSidebar"] hr {{
     margin: 0.9rem 0 !important;
     border: none !important;
-    border-top: 1px solid var(--ehr-border) !important;
+    border-top: 1px solid var(--border-subtle) !important;
 }}
 
-/* Sidebar Language Radio Pill Group */
+/* Sidebar Radio Pill Groups (Language & Theme Switchers) */
 [data-testid="stSidebar"] [role="radiogroup"] {{
-    background: var(--ehr-bg);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-app);
+    border: 1px solid var(--border-subtle);
     border-radius: 10px;
-    padding: 0.25rem 0.45rem;
+    padding: 0.25rem 0.5rem;
     gap: 0.5rem;
 }}
 
-/* Headings Hierarchy */
+[data-testid="stSidebar"] [role="radiogroup"] label,
+[data-testid="stSidebar"] [role="radiogroup"] label p,
+[data-testid="stSidebar"] [role="radiogroup"] span {{
+    color: var(--text-primary) !important;
+}}
+
+/* Headings, Body Text, Captions, Inline Code & Spinners */
 h1, h2, h3, h4 {{
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     font-family: var(--ehr-font) !important;
     letter-spacing: -0.018em;
 }}
 
-/* Dermälyx Brand Header Card */
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li {{
+    color: var(--text-primary);
+}}
+
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p {{
+    color: var(--text-secondary) !important;
+}}
+
+[data-testid="stSpinner"] *,
+[data-testid="stWidgetLabel"] p,
+[data-testid="stWidgetLabel"] label {{
+    color: var(--text-primary) !important;
+}}
+
+code:not(pre code) {{
+    background-color: var(--code-inline-bg) !important;
+    color: var(--code-inline-text) !important;
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    padding: 0.1rem 0.35rem;
+}}
+
+pre {{
+    background-color: var(--bg-surface-subtle) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 10px;
+}}
+
+/* Form Widgets: Slider, Selectbox, Dropdown Popover, Text Input, Checkbox, Admin Form */
+[data-testid="stSlider"] label,
+[data-testid="stSlider"] p,
+[data-testid="stSlider"] [data-testid="stTickBarMin"],
+[data-testid="stSlider"] [data-testid="stTickBarMax"],
+[data-testid="stSlider"] [data-testid="stThumbValue"] {{
+    color: var(--text-primary) !important;
+}}
+
+[data-baseweb="select"] > div {{
+    background-color: var(--bg-input) !important;
+    border: 1px solid var(--border-strong) !important;
+    color: var(--text-primary) !important;
+    border-radius: 10px !important;
+}}
+
+[data-baseweb="select"] *,
+[data-baseweb="select"] svg {{
+    color: var(--text-primary) !important;
+    fill: currentColor !important;
+}}
+
+/* Dropdown Portals (rendered outside stAppViewContainer under body) */
+[data-baseweb="popover"],
+[data-baseweb="popover"] > div,
+[data-baseweb="menu"],
+[role="listbox"] {{
+    background-color: var(--bg-surface) !important;
+    border: 1px solid var(--border-subtle) !important;
+    color: var(--text-primary) !important;
+    box-shadow: var(--shadow-card) !important;
+}}
+
+[role="listbox"] [role="option"],
+[data-baseweb="menu"] li {{
+    background-color: transparent !important;
+    color: var(--text-primary) !important;
+}}
+
+[role="listbox"] [role="option"]:hover,
+[data-baseweb="menu"] li:hover,
+[role="listbox"] [role="option"][aria-selected="true"] {{
+    background-color: var(--accent-teal-soft) !important;
+    color: var(--text-heading) !important;
+}}
+
+/* Tooltips (edge case in Dark Mode) */
+[data-baseweb="tooltip"],
+[data-baseweb="tooltip"] > div {{
+    background-color: var(--tooltip-bg) !important;
+    color: var(--tooltip-text) !important;
+    border: 1px solid var(--tooltip-border) !important;
+    border-radius: 8px !important;
+    box-shadow: var(--shadow-sm) !important;
+}}
+
+[data-baseweb="tooltip"] * {{
+    color: var(--tooltip-text) !important;
+}}
+
+/* Admin Password Gate Form */
+[data-testid="stForm"] {{
+    background-color: var(--bg-app) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 12px !important;
+    padding: 0.9rem !important;
+}}
+
+[data-testid="stForm"] label,
+[data-testid="stForm"] p,
+[data-testid="stForm"] [data-testid="stCaptionContainer"] p {{
+    color: var(--text-primary) !important;
+}}
+
+[data-testid="stTextInput"] input,
+[data-testid="stTextInput"] [data-baseweb="input"],
+[data-testid="stTextInput"] [data-baseweb="base-input"] {{
+    background-color: var(--bg-input) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-strong) !important;
+    border-radius: 10px !important;
+}}
+
+[data-testid="stTextInput"] input::placeholder {{
+    color: var(--text-secondary) !important;
+    opacity: 0.85 !important;
+}}
+
+[data-testid="stTextInput"] button,
+[data-testid="stTextInput"] button svg {{
+    color: var(--text-secondary) !important;
+    fill: currentColor !important;
+}}
+
+[data-testid="stCheckbox"] label,
+[data-testid="stCheckbox"] label p,
+[data-testid="stCheckbox"] span {{
+    color: var(--text-primary) !important;
+}}
+
+/* Dermälyx Hero-Centered Brand Header Card */
 .dermalyx-header-card {{
     position: relative;
     overflow: hidden;
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-top: 3px solid var(--accent-teal);
     border-radius: 16px;
-    box-shadow: var(--ehr-shadow);
-    padding: 1.15rem 1.5rem;
-    margin-bottom: 1.15rem;
+    box-shadow: var(--shadow-card);
+    padding: 2.25rem 1.5rem 0.95rem 1.5rem;
+    margin-bottom: 0.75rem;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 1.25rem;
-    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
 }}
 
-.dermalyx-header-card::before {{
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3.5px;
-    background: linear-gradient(90deg, #0B1B3D 0%, #0D9488 58%, #06B6D4 100%);
-}}
-
-.dermalyx-brand-left {{
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    min-width: 0;
-}}
-
-.dermalyx-logo-wrap {{
-    flex: 0 0 auto;
+.dermalyx-logo-plate {{
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 64px;
-    height: 64px;
-    border-radius: 14px;
-    background: linear-gradient(145deg, #FFFFFF 0%, #F0FDFA 100%);
-    border: 1px solid #E2E8F0;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -6px rgba(11, 27, 61, 0.14);
+    width: min(500px, 72%);
+    max-width: 100%;
+    background: var(--logo-plate-bg);
+    border: var(--logo-plate-border);
+    border-radius: var(--logo-plate-radius);
+    padding: var(--logo-plate-pad);
+    box-shadow: var(--logo-plate-shadow);
 }}
 
-.dermalyx-logo-svg {{
+.dermalyx-logo-img {{
     display: block;
+    width: 100%;
+    height: auto;
+    max-height: 160px;
+    aspect-ratio: 3 / 1;
+    object-fit: contain;
 }}
 
-.dermalyx-brand-copy {{
-    display: flex;
-    flex-direction: column;
-    gap: 0.22rem;
-    min-width: 0;
-}}
-
-.dermalyx-wordmark {{
-    margin: 0;
-    padding: 0;
-    font-size: 1.78rem;
-    line-height: 1.12;
+.dermalyx-brand-fallback {{
+    font-size: 1.9rem;
     font-weight: 800;
-    letter-spacing: -0.028em;
-    color: var(--ehr-navy);
-}}
-
-.dermalyx-wordmark .dermalyx-accent {{
-    color: var(--ehr-teal);
-}}
-
-.dermalyx-subtitle {{
-    margin: 0;
-    font-size: 0.93rem;
-    line-height: 1.38;
-    font-weight: 500;
-    color: var(--ehr-text-muted);
+    letter-spacing: -0.025em;
+    color: var(--text-heading);
+    line-height: 1.1;
 }}
 
 .dermalyx-brand-right {{
+    position: absolute;
+    top: 0.75rem;
+    right: 1rem;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100% - 2rem);
 }}
 
 .dermalyx-cds-badge {{
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    padding: 0.4rem 0.8rem;
+    padding: 0.34rem 0.78rem;
     border-radius: 999px;
-    background: var(--ehr-teal-soft);
-    border: 1px solid #CCFBF1;
-    color: var(--ehr-teal-dark);
-    font-size: 0.78rem;
+    background: var(--accent-teal-soft);
+    border: 1px solid var(--accent-teal-border);
+    color: var(--accent-teal-dark);
+    font-size: 0.74rem;
     font-weight: 600;
     letter-spacing: 0.01em;
     white-space: nowrap;
+    max-width: 100%;
 }}
 
 .dermalyx-cds-dot {{
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--ehr-teal);
-    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.18);
+    background: var(--accent-teal);
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.22);
     flex: 0 0 auto;
+}}
+
+@media (max-width: 1024px) {{
+    .dermalyx-logo-plate {{
+        width: min(420px, 80%);
+    }}
+    .dermalyx-logo-img {{
+        max-height: 135px;
+    }}
 }}
 
 @media (max-width: 768px) {{
     .dermalyx-header-card {{
-        padding: 1rem 1.1rem;
-        gap: 0.85rem;
+        padding: 1rem 1rem 0.9rem 1rem;
     }}
-    .dermalyx-logo-wrap {{
-        width: 52px;
-        height: 52px;
+    .dermalyx-logo-plate {{
+        width: min(320px, 92%);
     }}
-    .dermalyx-logo-svg {{
-        width: 46px;
-        height: 46px;
+    .dermalyx-logo-img {{
+        max-height: 105px;
     }}
-    .dermalyx-wordmark {{
-        font-size: 1.45rem;
+    .dermalyx-brand-right {{
+        position: static;
+        margin-top: 0.55rem;
+        justify-content: center;
+        max-width: 100%;
     }}
     .dermalyx-cds-badge {{
         white-space: normal;
+        text-align: center;
+        line-height: 1.3;
     }}
 }}
 
 /* Reusable Clinical Cards & Primary Diagnostic Panels */
 .clinical-card {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--ehr-radius);
-    box-shadow: var(--ehr-shadow);
+    box-shadow: var(--shadow-card);
     padding: 1.25rem 1.35rem;
     margin-bottom: 1rem;
 }}
@@ -569,44 +829,58 @@ h1, h2, h3, h4 {{
 .clinical-card-primary {{
     position: relative;
     overflow: hidden;
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
-    border-top: 3px solid var(--ehr-teal);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-top: 3px solid var(--accent-teal);
     border-radius: var(--ehr-radius);
-    box-shadow: var(--ehr-shadow);
+    box-shadow: var(--shadow-card);
     padding: 1.25rem 1.35rem;
     margin-bottom: 1rem;
 }}
 
 /* Streamlit Native Bordered Containers & Expanders styled as EHR Cards */
 [data-testid="stVerticalBlockBorderWrapper"] {{
-    background: var(--ehr-surface) !important;
-    border: 1px solid var(--ehr-border) !important;
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--border-subtle) !important;
     border-radius: var(--ehr-radius) !important;
-    box-shadow: var(--ehr-shadow) !important;
+    box-shadow: var(--shadow-card) !important;
 }}
 
 [data-testid="stExpander"] {{
-    background: var(--ehr-surface) !important;
-    border: 1px solid var(--ehr-border) !important;
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--border-subtle) !important;
     border-radius: 14px !important;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
 }}
 
-[data-testid="stExpander"] summary {{
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] summary p,
+[data-testid="stExpander"] summary span {{
     font-weight: 600 !important;
-    color: var(--ehr-navy) !important;
+    color: var(--text-heading) !important;
+    background: transparent !important;
+}}
+
+[data-testid="stExpander"] summary svg {{
+    color: var(--text-secondary) !important;
+    fill: currentColor !important;
+}}
+
+[data-testid="stExpander"] [data-testid="stExpanderDetails"] {{
+    background: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    border-top: 1px solid var(--border-subtle);
 }}
 
 /* Modern EHR Navigation Tabs */
 [data-testid="stTabs"] [data-baseweb="tab-list"] {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: 14px;
     padding: 0.35rem 0.5rem;
     gap: 0.35rem;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     margin-bottom: 1.15rem;
     overflow-x: auto;
     flex-wrap: nowrap;
@@ -616,7 +890,7 @@ h1, h2, h3, h4 {{
     height: auto !important;
     padding: 0.58rem 1.05rem !important;
     border-radius: 10px !important;
-    color: var(--ehr-text-muted) !important;
+    color: var(--text-secondary) !important;
     font-weight: 600 !important;
     font-size: 0.92rem !important;
     border-bottom: 2.5px solid transparent !important;
@@ -629,14 +903,14 @@ h1, h2, h3, h4 {{
 }}
 
 [data-testid="stTabs"] [data-baseweb="tab"]:hover {{
-    background-color: var(--ehr-bg) !important;
-    color: var(--ehr-navy) !important;
+    background-color: var(--bg-hover) !important;
+    color: var(--text-heading) !important;
 }}
 
 [data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] {{
-    background-color: var(--ehr-teal-soft) !important;
-    color: var(--ehr-navy) !important;
-    border-bottom: 2.5px solid var(--ehr-teal) !important;
+    background-color: var(--accent-teal-soft) !important;
+    color: var(--text-heading) !important;
+    border-bottom: 2.5px solid var(--accent-teal) !important;
 }}
 
 [data-testid="stTabs"] [data-baseweb="tab-highlight"] {{
@@ -649,34 +923,38 @@ h1, h2, h3, h4 {{
 
 /* Clinical Action Buttons (Medical Navy / Surgical Teal) */
 .stButton > button,
-.stDownloadButton > button {{
+.stDownloadButton > button,
+[data-testid="stFormSubmitButton"] > button {{
     font-family: var(--ehr-font) !important;
     font-weight: 600 !important;
     border-radius: 10px !important;
     padding: 0.52rem 1.1rem !important;
-    border: 1px solid var(--ehr-border) !important;
-    background-color: var(--ehr-surface) !important;
-    color: var(--ehr-navy) !important;
-    box-shadow: 0 2px 6px -2px rgba(11, 27, 61, 0.08);
+    border: 1px solid var(--border-strong) !important;
+    background-color: var(--bg-surface) !important;
+    color: var(--text-heading) !important;
+    box-shadow: var(--shadow-sm);
     transition: all 0.16s ease !important;
 }}
 
 .stButton > button p,
-.stDownloadButton > button p {{
+.stDownloadButton > button p,
+[data-testid="stFormSubmitButton"] > button p {{
     color: inherit !important;
 }}
 
 .stButton > button:hover,
-.stDownloadButton > button:hover {{
-    border-color: var(--ehr-teal) !important;
-    color: var(--ehr-teal-dark) !important;
-    background-color: var(--ehr-teal-soft) !important;
+.stDownloadButton > button:hover,
+[data-testid="stFormSubmitButton"] > button:hover {{
+    border-color: var(--accent-teal) !important;
+    color: var(--accent-teal-dark) !important;
+    background-color: var(--accent-teal-soft) !important;
     transform: translateY(-1px);
 }}
 
 .stButton > button:focus-visible,
-.stDownloadButton > button:focus-visible {{
-    outline: 2px solid var(--ehr-teal) !important;
+.stDownloadButton > button:focus-visible,
+[data-testid="stFormSubmitButton"] > button:focus-visible {{
+    outline: 2px solid var(--accent-teal) !important;
     outline-offset: 2px !important;
 }}
 
@@ -685,11 +963,13 @@ h1, h2, h3, h4 {{
 .stButton > button[data-testid="stBaseButton-primary"],
 .stDownloadButton > button[kind="primary"],
 .stDownloadButton > button[data-testid="baseButton-primary"],
-.stDownloadButton > button[data-testid="stBaseButton-primary"] {{
-    background: linear-gradient(135deg, #0B1B3D 0%, #0D9488 100%) !important;
-    border: 1px solid #0B1B3D !important;
+.stDownloadButton > button[data-testid="stBaseButton-primary"],
+[data-testid="stFormSubmitButton"] > button[kind="primary"],
+[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primary"] {{
+    background: var(--btn-primary-bg) !important;
+    border: 1px solid var(--btn-primary-border) !important;
     color: #FFFFFF !important;
-    box-shadow: 0 6px 16px -6px rgba(11, 27, 61, 0.32);
+    box-shadow: var(--btn-primary-shadow);
 }}
 
 .stButton > button[kind="primary"] p,
@@ -697,7 +977,9 @@ h1, h2, h3, h4 {{
 .stButton > button[data-testid="stBaseButton-primary"] p,
 .stDownloadButton > button[kind="primary"] p,
 .stDownloadButton > button[data-testid="baseButton-primary"] p,
-.stDownloadButton > button[data-testid="stBaseButton-primary"] p {{
+.stDownloadButton > button[data-testid="stBaseButton-primary"] p,
+[data-testid="stFormSubmitButton"] > button[kind="primary"] p,
+[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primary"] p {{
     color: #FFFFFF !important;
 }}
 
@@ -706,80 +988,152 @@ h1, h2, h3, h4 {{
 .stButton > button[data-testid="stBaseButton-primary"]:hover,
 .stDownloadButton > button[kind="primary"]:hover,
 .stDownloadButton > button[data-testid="baseButton-primary"]:hover,
-.stDownloadButton > button[data-testid="stBaseButton-primary"]:hover {{
-    background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%) !important;
-    border-color: #0F766E !important;
+.stDownloadButton > button[data-testid="stBaseButton-primary"]:hover,
+[data-testid="stFormSubmitButton"] > button[kind="primary"]:hover,
+[data-testid="stFormSubmitButton"] > button[data-testid="stBaseButton-primary"]:hover {{
+    background: var(--btn-primary-hover) !important;
+    border-color: var(--accent-teal-dark) !important;
     color: #FFFFFF !important;
-    box-shadow: 0 8px 20px -6px rgba(13, 148, 136, 0.38);
 }}
 
 /* Alert / Clinical Notice Cards */
 [data-testid="stAlert"] {{
     border-radius: 14px !important;
     border-width: 1px !important;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
+    background-color: var(--alert-info-bg) !important;
+    border-color: var(--alert-info-border) !important;
+    color: var(--alert-info-text) !important;
 }}
 
-/* File Uploader Dropzone */
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] span {{
+    color: inherit !important;
+}}
+
+[data-testid="stAlert"] [data-testid="stAlertContentError"] {{
+    color: var(--triage-red-text) !important;
+}}
+
+[data-testid="stAlert"]:has([data-testid="stAlertContentError"]) {{
+    background-color: var(--triage-red-bg) !important;
+    border-color: var(--triage-red-border) !important;
+    color: var(--triage-red-text) !important;
+}}
+
+[data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) {{
+    background-color: var(--triage-orange-bg) !important;
+    border-color: var(--triage-orange-border) !important;
+    color: var(--triage-orange-text) !important;
+}}
+
+[data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) {{
+    background-color: var(--triage-green-bg) !important;
+    border-color: var(--triage-green-border) !important;
+    color: var(--triage-green-text) !important;
+}}
+
+/* File Uploader Dropzone & Uploaded File Chip */
 [data-testid="stFileUploaderDropzone"] {{
-    background: var(--ehr-bg) !important;
-    border: 1.5px dashed #CBD5E1 !important;
+    background: var(--bg-input) !important;
+    border: 1.5px dashed var(--border-strong) !important;
     border-radius: 12px !important;
+    color: var(--text-primary) !important;
     transition: border-color 0.16s ease, background-color 0.16s ease;
 }}
 
 [data-testid="stFileUploaderDropzone"]:hover {{
-    border-color: var(--ehr-teal) !important;
-    background: var(--ehr-teal-soft) !important;
+    border-color: var(--accent-teal) !important;
+    background: var(--accent-teal-soft) !important;
+}}
+
+[data-testid="stFileUploaderDropzoneInstructions"] span,
+[data-testid="stFileUploaderDropzoneInstructions"] small,
+[data-testid="stFileUploaderDropzoneInstructions"] div {{
+    color: var(--text-secondary) !important;
+}}
+
+[data-testid="stFileUploaderDropzone"] button {{
+    background-color: var(--bg-surface) !important;
+    color: var(--text-heading) !important;
+    border: 1px solid var(--border-strong) !important;
+    border-radius: 8px !important;
+}}
+
+[data-testid="stFileUploaderFile"],
+[data-testid="stFileUploaderFileName"],
+[data-testid="stFileUploaderFile"] small {{
+    color: var(--text-primary) !important;
+}}
+
+[data-testid="stFileUploaderDeleteBtn"] button,
+[data-testid="stFileUploaderDeleteBtn"] svg {{
+    color: var(--text-secondary) !important;
+    fill: currentColor !important;
 }}
 
 /* Progress Bars */
+[data-testid="stProgressBar"] p,
+[data-testid="stProgressBar"] [data-testid="stMarkdownContainer"] p {{
+    color: var(--text-primary) !important;
+}}
+
 [data-testid="stProgressBar"] > div > div {{
-    background-color: #E2E8F0 !important;
+    background-color: var(--progress-track) !important;
     border-radius: 999px !important;
 }}
 
 [data-testid="stProgressBar"] > div > div > div {{
-    background: linear-gradient(90deg, #0B1B3D 0%, #0D9488 65%, #06B6D4 100%) !important;
+    background: linear-gradient(90deg, #0F766E 0%, #14B8A6 55%, #22D3EE 100%) !important;
     border-radius: 999px !important;
 }}
 
 /* Clinical Tables */
 [data-testid="stTable"] table {{
-    background: var(--ehr-surface) !important;
+    background: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
     border-radius: 12px !important;
     overflow: hidden;
-    border: 1px solid var(--ehr-border) !important;
-    box-shadow: var(--ehr-shadow-sm);
+    border: 1px solid var(--border-subtle) !important;
+    box-shadow: var(--shadow-sm);
 }}
 
 [data-testid="stTable"] thead tr th {{
-    background: var(--ehr-bg) !important;
-    color: var(--ehr-navy) !important;
+    background: var(--bg-surface-subtle) !important;
+    color: var(--text-heading) !important;
     font-weight: 700 !important;
-    border-bottom: 1px solid var(--ehr-border) !important;
+    border-bottom: 1px solid var(--border-subtle) !important;
+    border-color: var(--border-subtle) !important;
 }}
 
-/* Clean Image Framing */
+[data-testid="stTable"] tbody tr td,
+[data-testid="stTable"] tbody tr th {{
+    background: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-subtle) !important;
+}}
+
+/* Clean Image Framing (Matplotlib PNGs stay strictly un-inverted) */
 [data-testid="stImage"] img {{
     border-radius: 12px;
-    border: 1px solid var(--ehr-border);
-    box-shadow: var(--ehr-shadow-sm);
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-sm);
+    filter: none !important;
 }}
 
 /* ==========================================================================
-   SESSION 3: DAYLIGHT CLINICAL EHR STUDIO, LIBRARY & DIAGNOSTIC COMPONENTS
+   SESSION 3: CLINICAL EHR STUDIO, LIBRARY & DIAGNOSTIC COMPONENTS
    ========================================================================== */
 
 /* 1. Dermoscopic Viewport Card */
 .derm-viewport-card {{
     position: relative;
     overflow: hidden;
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
-    border-top: 3px solid var(--ehr-teal);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-top: 3px solid var(--accent-teal);
     border-radius: var(--ehr-radius);
-    box-shadow: var(--ehr-shadow);
+    box-shadow: var(--shadow-card);
     padding: 1.05rem 1.15rem 1.15rem;
     margin: 0 0 1rem 0;
 }}
@@ -799,12 +1153,12 @@ h1, h2, h3, h4 {{
     gap: 0.45rem;
     font-size: 0.94rem;
     font-weight: 700;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     letter-spacing: -0.01em;
 }}
 
 .derm-viewport-title svg {{
-    color: var(--ehr-teal);
+    color: var(--accent-teal);
     flex: 0 0 auto;
 }}
 
@@ -813,9 +1167,9 @@ h1, h2, h3, h4 {{
     align-items: center;
     padding: 0.22rem 0.62rem;
     border-radius: 999px;
-    background: var(--ehr-teal-soft);
-    border: 1px solid #CCFBF1;
-    color: var(--ehr-teal-dark);
+    background: var(--accent-teal-soft);
+    border: 1px solid var(--accent-teal-border);
+    color: var(--accent-teal-dark);
     font-size: 0.72rem;
     font-weight: 600;
     letter-spacing: 0.02em;
@@ -823,10 +1177,10 @@ h1, h2, h3, h4 {{
 
 .derm-viewport-frame {{
     position: relative;
-    background: #0F172A;
+    background: var(--viewport-well-bg);
     border-radius: 12px;
     padding: 0.9rem;
-    border: 1px solid #1E293B;
+    border: 1px solid var(--viewport-well-border);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -847,7 +1201,7 @@ h1, h2, h3, h4 {{
     width: 16px;
     height: 16px;
     pointer-events: none;
-    border-color: rgba(13, 148, 136, 0.78);
+    border-color: rgba(20, 184, 166, 0.82);
     border-style: solid;
     border-width: 0;
 }}
@@ -892,8 +1246,8 @@ h1, h2, h3, h4 {{
 }}
 
 .derm-meta-chip {{
-    background: var(--ehr-bg);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-app);
+    border: 1px solid var(--border-subtle);
     border-radius: 10px;
     padding: 0.52rem 0.7rem;
     display: flex;
@@ -907,13 +1261,13 @@ h1, h2, h3, h4 {{
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 .derm-meta-val {{
     font-size: 0.88rem;
     font-weight: 700;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     font-variant-numeric: tabular-nums;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -925,30 +1279,30 @@ h1, h2, h3, h4 {{
     border-radius: 14px;
     padding: 1.05rem 1.2rem;
     margin-bottom: 0.95rem;
-    box-shadow: var(--ehr-shadow-sm);
-    border: 1px solid var(--ehr-border);
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--border-subtle);
     border-left-width: 4px;
 }}
 
 .triage-red {{
-    background: #FEF2F2;
-    border-color: #FECACA;
-    border-left-color: #DC2626;
-    color: #7F1D1D;
+    background: var(--triage-red-bg);
+    border-color: var(--triage-red-border);
+    border-left-color: var(--triage-red-accent);
+    color: var(--triage-red-text);
 }}
 
 .triage-green {{
-    background: #ECFDF5;
-    border-color: #A7F3D0;
-    border-left-color: #059669;
-    color: #064E3B;
+    background: var(--triage-green-bg);
+    border-color: var(--triage-green-border);
+    border-left-color: var(--triage-green-accent);
+    color: var(--triage-green-text);
 }}
 
 .triage-orange {{
-    background: #FFFBEB;
-    border-color: #FDE68A;
-    border-left-color: #D97706;
-    color: #78350F;
+    background: var(--triage-orange-bg);
+    border-color: var(--triage-orange-border);
+    border-left-color: var(--triage-orange-accent);
+    color: var(--triage-orange-text);
 }}
 
 .triage-top {{
@@ -976,16 +1330,16 @@ h1, h2, h3, h4 {{
     justify-content: center;
 }}
 
-.triage-red .triage-icon-wrap {{ color: #DC2626; }}
-.triage-green .triage-icon-wrap {{ color: #059669; }}
-.triage-orange .triage-icon-wrap {{ color: #D97706; }}
+.triage-red .triage-icon-wrap {{ color: var(--triage-red-accent); }}
+.triage-green .triage-icon-wrap {{ color: var(--triage-green-accent); }}
+.triage-orange .triage-icon-wrap {{ color: var(--triage-orange-accent); }}
 
 .triage-kicker {{
     font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    opacity: 0.85;
+    opacity: 0.88;
     margin-bottom: 0.1rem;
 }}
 
@@ -996,9 +1350,9 @@ h1, h2, h3, h4 {{
     letter-spacing: -0.012em;
 }}
 
-.triage-red .triage-title {{ color: #991B1B; }}
-.triage-green .triage-title {{ color: #065F46; }}
-.triage-orange .triage-title {{ color: #92400E; }}
+.triage-red .triage-title {{ color: var(--triage-red-title); }}
+.triage-green .triage-title {{ color: var(--triage-green-title); }}
+.triage-orange .triage-title {{ color: var(--triage-orange-title); }}
 
 .triage-pill {{
     display: inline-flex;
@@ -1013,21 +1367,21 @@ h1, h2, h3, h4 {{
 }}
 
 .triage-red .triage-pill {{
-    background: #FEE2E2;
-    border: 1px solid #FCA5A5;
-    color: #991B1B;
+    background: var(--triage-red-pill-bg);
+    border: 1px solid var(--triage-red-pill-border);
+    color: var(--triage-red-title);
 }}
 
 .triage-green .triage-pill {{
-    background: #D1FAE5;
-    border: 1px solid #6EE7B7;
-    color: #065F46;
+    background: var(--triage-green-pill-bg);
+    border: 1px solid var(--triage-green-pill-border);
+    color: var(--triage-green-title);
 }}
 
 .triage-orange .triage-pill {{
-    background: #FEF3C7;
-    border: 1px solid #FCD34D;
-    color: #92400E;
+    background: var(--triage-orange-pill-bg);
+    border: 1px solid var(--triage-orange-pill-border);
+    color: var(--triage-orange-title);
 }}
 
 .triage-desc {{
@@ -1045,11 +1399,11 @@ h1, h2, h3, h4 {{
 }}
 
 .kpi-card {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: 14px;
     padding: 0.88rem 0.95rem;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -1058,13 +1412,13 @@ h1, h2, h3, h4 {{
 }}
 
 .kpi-card-danger {{
-    border-color: #FECACA;
-    background: linear-gradient(180deg, #FFFFFF 0%, #FEF2F2 100%);
+    border-color: var(--kpi-danger-border);
+    background: var(--kpi-danger-bg);
 }}
 
 .kpi-card-safe {{
-    border-color: #CCFBF1;
-    background: linear-gradient(180deg, #FFFFFF 0%, #F0FDFA 100%);
+    border-color: var(--kpi-safe-border);
+    background: var(--kpi-safe-bg);
 }}
 
 .kpi-label {{
@@ -1072,20 +1426,20 @@ h1, h2, h3, h4 {{
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.045em;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 .kpi-value {{
     font-size: 1.38rem;
     font-weight: 800;
     line-height: 1.18;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
 }}
 
-.kpi-card-danger .kpi-value {{ color: #DC2626; }}
-.kpi-card-safe .kpi-value {{ color: #0F766E; }}
+.kpi-card-danger .kpi-value {{ color: var(--kpi-danger-val); }}
+.kpi-card-safe .kpi-value {{ color: var(--kpi-safe-val); }}
 
 .kpi-class-row {{
     display: flex;
@@ -1100,8 +1454,8 @@ h1, h2, h3, h4 {{
     align-items: center;
     padding: 0.16rem 0.5rem;
     border-radius: 6px;
-    background: var(--ehr-navy);
-    color: #FFFFFF;
+    background: var(--code-badge-bg);
+    color: var(--code-badge-text);
     font-size: 0.74rem;
     font-weight: 700;
     letter-spacing: 0.04em;
@@ -1110,23 +1464,23 @@ h1, h2, h3, h4 {{
 .kpi-diagnosis {{
     font-size: 0.92rem;
     font-weight: 700;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     line-height: 1.25;
 }}
 
 .kpi-sub {{
     font-size: 0.74rem;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
     line-height: 1.32;
     font-variant-numeric: tabular-nums;
 }}
 
 /* 4. Calibrated 7-Class Probability Distribution Bars */
 .prob-card {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--ehr-radius);
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     padding: 1.05rem 1.2rem 1.15rem;
     margin-bottom: 1rem;
 }}
@@ -1139,13 +1493,13 @@ h1, h2, h3, h4 {{
     margin: 0;
     font-size: 0.95rem;
     font-weight: 700;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
 }}
 
 .prob-sub {{
     margin: 0.18rem 0 0 0;
     font-size: 0.78rem;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 .prob-list {{
@@ -1187,21 +1541,21 @@ h1, h2, h3, h4 {{
 }}
 
 .tier-pill-mal {{
-    background: #FEF2F2;
-    border: 1px solid #FECACA;
-    color: #991B1B;
+    background: var(--triage-red-bg);
+    border: 1px solid var(--triage-red-border);
+    color: var(--triage-red-title);
 }}
 
 .tier-pill-pre {{
-    background: #FFFBEB;
-    border: 1px solid #FDE68A;
-    color: #92400E;
+    background: var(--triage-orange-bg);
+    border: 1px solid var(--triage-orange-border);
+    color: var(--triage-orange-title);
 }}
 
 .tier-pill-ben {{
-    background: #F0FDFA;
-    border: 1px solid #CCFBF1;
-    color: #0F766E;
+    background: var(--accent-teal-soft);
+    border: 1px solid var(--accent-teal-border);
+    color: var(--accent-teal-dark);
 }}
 
 .prob-code {{
@@ -1209,9 +1563,9 @@ h1, h2, h3, h4 {{
     align-items: center;
     padding: 0.12rem 0.44rem;
     border-radius: 6px;
-    background: var(--ehr-surface-subtle);
-    border: 1px solid var(--ehr-border);
-    color: var(--ehr-navy);
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-heading);
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.03em;
@@ -1220,13 +1574,13 @@ h1, h2, h3, h4 {{
 .prob-name {{
     font-size: 0.86rem;
     font-weight: 600;
-    color: var(--ehr-text);
+    color: var(--text-primary);
 }}
 
 .prob-pct {{
     font-size: 0.86rem;
     font-weight: 700;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     flex: 0 0 auto;
@@ -1235,7 +1589,7 @@ h1, h2, h3, h4 {{
 .prob-track {{
     width: 100%;
     height: 8px;
-    background: #E2E8F0;
+    background: var(--progress-track);
     border-radius: 999px;
     overflow: hidden;
 }}
@@ -1247,28 +1601,28 @@ h1, h2, h3, h4 {{
 }}
 
 .prob-fill-mal {{
-    background: linear-gradient(90deg, #DC2626 0%, #E11D48 100%);
+    background: linear-gradient(90deg, #DC2626 0%, #F43F5E 100%);
 }}
 
 .prob-fill-pre {{
-    background: linear-gradient(90deg, #D97706 0%, #F59E0B 100%);
+    background: linear-gradient(90deg, #D97706 0%, #FBBF24 100%);
 }}
 
 .prob-fill-ben-top {{
-    background: linear-gradient(90deg, #0D9488 0%, #06B6D4 100%);
+    background: linear-gradient(90deg, #0D9488 0%, #22D3EE 100%);
 }}
 
 .prob-fill-ben {{
-    background: linear-gradient(90deg, #64748B 0%, #0D9488 100%);
+    background: linear-gradient(90deg, #64748B 0%, #14B8A6 100%);
 }}
 
 /* 5. Refined EHR Clinical Note Card */
 .clinical-note-card {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
-    border-left: 4px solid var(--ehr-teal);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-left: 4px solid var(--accent-teal);
     border-radius: 14px;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     padding: 1.15rem 1.35rem;
     margin-bottom: 0.45rem;
 }}
@@ -1280,7 +1634,7 @@ h1, h2, h3, h4 {{
     gap: 0.75rem;
     margin-bottom: 0.65rem;
     padding-bottom: 0.55rem;
-    border-bottom: 1px solid var(--ehr-surface-subtle);
+    border-bottom: 1px solid var(--border-subtle);
     flex-wrap: wrap;
 }}
 
@@ -1290,11 +1644,11 @@ h1, h2, h3, h4 {{
     gap: 0.48rem;
     font-size: 0.94rem;
     font-weight: 700;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
 }}
 
 .clinical-note-title-wrap svg {{
-    color: var(--ehr-teal);
+    color: var(--accent-teal);
     flex: 0 0 auto;
 }}
 
@@ -1303,9 +1657,9 @@ h1, h2, h3, h4 {{
     align-items: center;
     padding: 0.18rem 0.58rem;
     border-radius: 999px;
-    background: var(--ehr-bg);
-    border: 1px solid var(--ehr-border);
-    color: var(--ehr-text-muted);
+    background: var(--bg-app);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
     font-size: 0.7rem;
     font-weight: 700;
     letter-spacing: 0.03em;
@@ -1316,15 +1670,15 @@ h1, h2, h3, h4 {{
     margin: 0;
     font-size: 0.95rem;
     line-height: 1.65;
-    color: #1E293B;
+    color: var(--text-body-strong);
 }}
 
 /* 6. Empty Studio Guidance Card */
 .empty-studio-card {{
-    background: var(--ehr-surface);
-    border: 1.5px dashed #CBD5E1;
+    background: var(--bg-surface);
+    border: 1.5px dashed var(--border-strong);
     border-radius: 16px;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     padding: 2.35rem 1.75rem;
     margin: 0.4rem 0 1.2rem 0;
     text-align: center;
@@ -1338,9 +1692,9 @@ h1, h2, h3, h4 {{
     width: 66px;
     height: 66px;
     border-radius: 16px;
-    background: var(--ehr-teal-soft);
-    border: 1px solid #CCFBF1;
-    color: var(--ehr-teal);
+    background: var(--accent-teal-soft);
+    border: 1px solid var(--accent-teal-border);
+    color: var(--accent-teal);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1351,7 +1705,7 @@ h1, h2, h3, h4 {{
     margin: 0;
     font-size: 1.15rem;
     font-weight: 800;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     letter-spacing: -0.015em;
 }}
 
@@ -1360,13 +1714,13 @@ h1, h2, h3, h4 {{
     max-width: 560px;
     font-size: 0.94rem;
     line-height: 1.55;
-    color: var(--ehr-text);
+    color: var(--text-primary);
 }}
 
 .empty-studio-hint {{
     margin: 0.15rem 0 0 0;
     font-size: 0.79rem;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 /* 7. Skin Lesion Library Taxonomy Cards */
@@ -1374,27 +1728,27 @@ h1, h2, h3, h4 {{
     border-radius: 14px;
     padding: 0.95rem 1.15rem;
     margin: 1.15rem 0 0.85rem 0;
-    border: 1px solid var(--ehr-border);
+    border: 1px solid var(--border-subtle);
     border-left-width: 4px;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
 }}
 
 .taxonomy-tier-red {{
-    background: #FEF2F2;
-    border-color: #FECACA;
-    border-left-color: #DC2626;
+    background: var(--triage-red-bg);
+    border-color: var(--triage-red-border);
+    border-left-color: var(--triage-red-accent);
 }}
 
 .taxonomy-tier-orange {{
-    background: #FFFBEB;
-    border-color: #FDE68A;
-    border-left-color: #D97706;
+    background: var(--triage-orange-bg);
+    border-color: var(--triage-orange-border);
+    border-left-color: var(--triage-orange-accent);
 }}
 
 .taxonomy-tier-green {{
-    background: #ECFDF5;
-    border-color: #A7F3D0;
-    border-left-color: #059669;
+    background: var(--triage-green-bg);
+    border-color: var(--triage-green-border);
+    border-left-color: var(--triage-green-accent);
 }}
 
 .taxonomy-tier-top {{
@@ -1417,31 +1771,31 @@ h1, h2, h3, h4 {{
 }}
 
 .taxonomy-tier-red .taxonomy-tier-badge {{
-    background: #FEE2E2;
-    color: #991B1B;
+    background: var(--triage-red-pill-bg);
+    color: var(--triage-red-title);
 }}
 
 .taxonomy-tier-orange .taxonomy-tier-badge {{
-    background: #FEF3C7;
-    color: #92400E;
+    background: var(--triage-orange-pill-bg);
+    color: var(--triage-orange-title);
 }}
 
 .taxonomy-tier-green .taxonomy-tier-badge {{
-    background: #D1FAE5;
-    color: #065F46;
+    background: var(--triage-green-pill-bg);
+    color: var(--triage-green-title);
 }}
 
 .taxonomy-tier-title {{
     font-size: 1.02rem;
     font-weight: 800;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
 }}
 
 .taxonomy-tier-desc {{
     margin: 0;
     font-size: 0.88rem;
     line-height: 1.5;
-    color: #334155;
+    color: var(--text-body-strong);
 }}
 
 .taxonomy-grid-3 {{
@@ -1459,11 +1813,11 @@ h1, h2, h3, h4 {{
 }}
 
 .taxonomy-card {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-top-width: 3.5px;
     border-radius: 14px;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     padding: 1rem 1.05rem;
     display: flex;
     flex-direction: column;
@@ -1472,9 +1826,9 @@ h1, h2, h3, h4 {{
     box-sizing: border-box;
 }}
 
-.taxonomy-card-mal {{ border-top-color: #DC2626; }}
-.taxonomy-card-pre {{ border-top-color: #D97706; }}
-.taxonomy-card-ben {{ border-top-color: #0D9488; }}
+.taxonomy-card-mal {{ border-top-color: var(--triage-red-accent); }}
+.taxonomy-card-pre {{ border-top-color: var(--triage-orange-accent); }}
+.taxonomy-card-ben {{ border-top-color: var(--accent-teal); }}
 
 .taxonomy-card-top {{
     display: flex;
@@ -1489,8 +1843,8 @@ h1, h2, h3, h4 {{
     align-items: center;
     padding: 0.16rem 0.52rem;
     border-radius: 7px;
-    background: var(--ehr-navy);
-    color: #FFFFFF;
+    background: var(--code-badge-bg);
+    color: var(--code-badge-text);
     font-size: 0.74rem;
     font-weight: 800;
     letter-spacing: 0.04em;
@@ -1500,24 +1854,24 @@ h1, h2, h3, h4 {{
     margin: 0.15rem 0 0 0;
     font-size: 0.98rem;
     font-weight: 800;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     line-height: 1.25;
 }}
 
 .taxonomy-sub {{
     font-size: 0.8rem;
     font-weight: 700;
-    color: var(--ehr-teal-dark);
+    color: var(--accent-teal-dark);
 }}
 
-.taxonomy-card-mal .taxonomy-sub {{ color: #991B1B; }}
-.taxonomy-card-pre .taxonomy-sub {{ color: #92400E; }}
+.taxonomy-card-mal .taxonomy-sub {{ color: var(--triage-red-title); }}
+.taxonomy-card-pre .taxonomy-sub {{ color: var(--triage-orange-title); }}
 
 .taxonomy-desc {{
     margin: 0;
     font-size: 0.83rem;
     line-height: 1.5;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 /* 8. Admin Tab 3 Diagnostic KPI Cards */
@@ -1529,42 +1883,42 @@ h1, h2, h3, h4 {{
 }}
 
 .admin-kpi-card {{
-    background: var(--ehr-surface);
-    border: 1px solid var(--ehr-border);
-    border-top: 3px solid var(--ehr-teal);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-top: 3px solid var(--accent-teal);
     border-radius: 14px;
-    box-shadow: var(--ehr-shadow-sm);
+    box-shadow: var(--shadow-sm);
     padding: 0.95rem 1.15rem;
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
 }}
 
-.admin-kpi-pass {{ border-top-color: #059669; }}
-.admin-kpi-fail {{ border-top-color: #DC2626; }}
+.admin-kpi-pass {{ border-top-color: var(--triage-green-accent); }}
+.admin-kpi-fail {{ border-top-color: var(--triage-red-accent); }}
 
 .admin-kpi-label {{
     font-size: 0.72rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.045em;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 .admin-kpi-value {{
     font-size: 1.22rem;
     font-weight: 800;
-    color: var(--ehr-navy);
+    color: var(--text-heading);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.015em;
 }}
 
-.admin-kpi-pass .admin-kpi-value {{ color: #065F46; }}
-.admin-kpi-fail .admin-kpi-value {{ color: #991B1B; }}
+.admin-kpi-pass .admin-kpi-value {{ color: var(--triage-green-title); }}
+.admin-kpi-fail .admin-kpi-value {{ color: var(--triage-red-title); }}
 
 .admin-kpi-sub {{
     font-size: 0.77rem;
-    color: var(--ehr-text-muted);
+    color: var(--text-secondary);
 }}
 
 /* Responsive Adjustments */
@@ -1597,38 +1951,36 @@ h1, h2, h3, h4 {{
 """
 
 
-def inject_clinical_theme() -> None:
-    """Inject the Daylight Clinical EHR CSS and dermoscopic SVG background into Streamlit."""
-    st.markdown(get_clinical_theme_css(), unsafe_allow_html=True)
+def inject_clinical_theme(theme: str = "light") -> None:
+    """Inject the Light or Dark Clinical EHR CSS and dermoscopic SVG background into Streamlit."""
+    st.markdown(get_clinical_theme_css(theme=theme), unsafe_allow_html=True)
 
 
-def render_brand_header(lang: str = "en") -> None:
-    """Render the responsive Dermälyx top clinical header card with inline SVG logo."""
+def build_brand_header_html(lang: str = "en", theme: str = "light") -> str:
+    """Build compacted HTML for the hero-centered Dermälyx header using the official PNG lockup."""
+    _ = _normalize_theme(theme)  # Theme styling is applied via CSS variables on :root
     brand_name = t("brand_name", lang)
-    subtitle = html.escape(t("brand_subtitle", lang))
-    badge_text = html.escape(t("brand_nondiagnostic_badge", lang))
-    logo_alt = t("brand_logo_alt", lang)
-    logo_svg = get_dermalyx_logo_svg(size=56, aria_label=logo_alt)
+    badge_text = _escape_plain(t("brand_nondiagnostic_badge", lang))
+    logo_alt = _escape_plain(t("brand_logo_alt", lang))
+    logo_uri = _load_brand_logo_data_uri(max_width=1400)
 
-    # Preserve exact "Dermälyx" wordmark while subtly accenting the signature "ä"
-    escaped_brand = html.escape(brand_name)
-    if "ä" in escaped_brand:
-        prefix, suffix = escaped_brand.split("ä", 1)
-        wordmark_html = f'{prefix}<span class="dermalyx-accent">ä</span>{suffix}'
+    if logo_uri:
+        safe_uri = html.escape(logo_uri, quote=True)
+        logo_block = (
+            f'<div class="dermalyx-logo-plate">'
+            f'<img src="{safe_uri}" alt="{logo_alt}" width="1400" height="467" class="dermalyx-logo-img" />'
+            f'</div>'
+        )
     else:
-        wordmark_html = escaped_brand
+        logo_block = (
+            f'<div class="dermalyx-logo-plate">'
+            f'<span class="dermalyx-brand-fallback">{_escape_plain(brand_name)}</span>'
+            f'</div>'
+        )
 
     header_html = f"""
 <header class="dermalyx-header-card" role="banner">
-  <div class="dermalyx-brand-left">
-    <div class="dermalyx-logo-wrap">
-      {logo_svg}
-    </div>
-    <div class="dermalyx-brand-copy">
-      <h1 class="dermalyx-wordmark">{wordmark_html}</h1>
-      <p class="dermalyx-subtitle">{subtitle}</p>
-    </div>
-  </div>
+  {logo_block}
   <div class="dermalyx-brand-right">
     <span class="dermalyx-cds-badge">
       <span class="dermalyx-cds-dot" aria-hidden="true"></span>
@@ -1637,7 +1989,12 @@ def render_brand_header(lang: str = "en") -> None:
   </div>
 </header>
 """
-    st.markdown(_compact_html(header_html), unsafe_allow_html=True)
+    return _compact_html(header_html)
+
+
+def render_brand_header(lang: str = "en", theme: str = "light") -> None:
+    """Render the responsive Dermälyx top clinical header card with the official PNG lockup."""
+    st.markdown(build_brand_header_html(lang=lang, theme=theme), unsafe_allow_html=True)
 
 
 def _encode_display_image_data_uri(image_to_process: Image.Image) -> str:
